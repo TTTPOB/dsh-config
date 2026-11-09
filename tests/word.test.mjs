@@ -254,9 +254,14 @@ test('Windows rendering forwards selected target and long edge, decodes PNG, and
   const request=wire.requests.at(-1);
   assert.equal(request.route.pathname,'/word/render');assert.equal(request.options.method,'POST');
   assert.equal(request.options.headers.authorization,'Bearer '+settings.helperToken);
-  assert.deepEqual(request.body,{page:args.page,longEdge:settings.renderLongEdge,target:a.sessionId});
+  assert.deepEqual(request.body,{pages:[args.page],longEdge:settings.renderLongEdge,target:a.sessionId});
   assert.deepEqual(saved,[{data:wire.png,mediaType:image.mediaType,name:'word-page-'+args.page+'.png'}]);
-  assert.deepEqual(result,{page:args.page,pageCount:wire.pageCount,image});
+  assert.deepEqual(result,{pageCount:wire.pageCount,pages:[{page:args.page,image}]});
+  const many=await f.call('word_render_page',{pages:[3,1]},undefined,'render-session');
+  assert.deepEqual(wire.requests.at(-1).body.pages,[3,1]);assert.deepEqual(many.pages.map(p=>p.page),[3,1]);
+  assert.equal(wire.requests.filter(r=>r.route.pathname === '/word/render').length,2,'several pages travel in one helper request');
+  assert.deepEqual(saved.slice(1).map(s=>s.name),['word-page-3.png','word-page-1.png']);
+  assert.equal(f.tools.get('word_render_page').output.render({},many).filter(part=>part.type==='image').length,2);
   const rendered=f.tools.get('word_render_page').output.render(args,result);
   assert.deepEqual(rendered[1],{type:'image',attachment:image});
   assert.ok(wire.requests.every(r=>r.route.pathname === '/panes' || r.route.pathname === '/word/render'));
@@ -296,6 +301,8 @@ test('Windows render errors preserve page count, helper code and pane selection 
   const count=wire.requests.length,controller=new AbortController();controller.abort(new Error('cancelled render'));
   await assert.rejects(f.call('word_render_page',{page:1},controller.signal),/cancelled render/);
   for(const page of [0,-1,1.5])await assert.rejects(f.call('word_render_page',{page}),/one-based/);
+  for(const pages of [[],[1,1],[1,2,3,4,5,6,7,8,9],[0]])await assert.rejects(f.call('word_render_page',{pages}),/1 to 8 distinct/);
+  for(const args of [{},{page:1,pages:[2]}])await assert.rejects(f.call('word_render_page',args),/either page or pages/);
   assert.equal(wire.requests.length,count);
 });
 
@@ -333,8 +340,8 @@ function paneHelper(t, initialPanes) {
     if(route.pathname === '/word/zotero') return reply({document:{url:body.documentUrl},target:pane.sessionId,action:body.action});
     if(route.pathname === '/word/render') {
       if(state.renderError) return reply({error:state.renderError},422);
-      if(body.page > state.pageCount) return reply({error:{code:'page-out-of-range',pageCount:state.pageCount}},400);
-      return reply({page:body.page,pageCount:state.pageCount,width:100,height:140,mimeType:'image/png',base64:state.png.toString('base64')});
+      if(body.pages.some(page=>page > state.pageCount)) return reply({error:{code:'page-out-of-range',pageCount:state.pageCount}},400);
+      return reply({pageCount:state.pageCount,pages:body.pages.map(page=>({page,width:100,height:140,mimeType:'image/png',base64:state.png.toString('base64')}))});
     }
     const value=body.code.includes('Office.context.document.url') ? pane.documentUrl : {target:pane.sessionId};
     return reply({value});
@@ -436,38 +443,132 @@ test('Zotero and existing Word tools share the selection queue',async t=>{
   release();await first;await second;assert.equal(requests.length,3);
 });
 
-function figureWord(matches,heads=[]) {
+function captionWord(matches,heads=[]) {
   const hits={items:Array.from({length:matches}),load(){},getFirst(){throw new Error('unexpected access');}};
-  const getRange=()=>({getBookmarks:()=>({value:['Fig_A']})});
-  return {run:fn=>fn({document:{body:{getRange,search(head){heads.push(head);return hits;}}},sync:async()=>{}})};
+  const getBookmarkRangeOrNullObject=name=>({load(){},isNullObject:name.toLowerCase()!=='fig_a'});
+  return {run:fn=>fn({document:{getBookmarkRangeOrNullObject,body:{search(head){heads.push(head);return hits;}}},sync:async()=>{}})};
 }
 
-test('figure tools send image bytes and defaults, and refuse an anchor that is missing or repeated',async t=>{
+test('caption tools reject missing or repeated anchors and nonexistent bookmarks',async t=>{
   const fixture=await binaryFixture(t),heads=[];let matches=0;
-  const requests=transport(t,request=>Function('Word','return '+request.body.code)(figureWord(matches,heads)));
+  const requests=transport(t,request=>Function('Word','return '+request.body.code)(captionWord(matches,heads)));
   const f=register(t,config({autoHide:false}));
   const args=Object.freeze({filePath:fixture.filePath,anchor_text:'x'.repeat(300),caption:'Overview'});
-  await assert.rejects(f.call('word_insert_figure',args),/exactly once; found 0 matches/);
+  await assert.rejects(f.call('word_insert_caption',args),/exactly once; found 0 matches/);
   assert.equal(heads[0].length,255);
   const code=requests.at(-1).body.code;
-  for(const part of [fixture.bytes.toString('base64'),'"label":"Figure"','"separator":" "','insertFigure(ctx,doc,']) assert.ok(code.includes(part),part);
+  assert.ok(code.includes(fixture.bytes.toString('base64')));
   assert.ok(!code.includes(fixture.filePath));
   matches=2;
   await assert.rejects(f.call('word_insert_cross_reference',{bookmark:'fig_a',anchor_text:'[[a]]',position:'replace'}),/exactly once; found 2 matches/);
   await assert.rejects(f.call('word_insert_cross_reference',{bookmark:'other',anchor_text:'[[a]]'}),/bookmark not found: other/);
 });
 
-test('figure tools validate paths, labels, bookmarks and sizes before any document access',async t=>{
+test('a caption anchored in a table is placed outside it and bookmarks the whole SEQ field',async t=>{
+  const edits=[], args={anchor_text:'Unique cell text',position:'before',label:'Table',caption:'Results'};
+  const bookmark={text:'2',load(){}};
+  const field={code:'SEQ '+args.label,result:{getRange(location){
+    if(location==='After') return {location};
+    assert.equal(location,'Start');
+    return {expandTo(end){return {insertBookmark(name){edits.push(['bookmark through',end.location,name]);}};}};
+  }},updateResult(){edits.push('refresh SEQ');}};
+  const content={insertText(text,where){edits.push(['text',text,where]);},insertField(where,type,code){
+    edits.push(['field',where,type,code]);return field;
+  }};
+  const caption={text:args.label+' '+bookmark.text+' '+args.caption,load(){},getRange:()=>content};
+  const near={load(){},insertParagraph(text,where){edits.push(['outside the table',where]);return caption;}};
+  const paragraph={load(){},parentTableOrNullObject:{load(){},isNullObject:false,getParagraphBeforeOrNullObject:()=>near}};
+  const hits={load(){},items:[{}],getFirst:()=>({paragraphs:{getFirst:()=>paragraph}})};
+  const document={getBookmarkRangeOrNullObject:()=>bookmark,body:{search:()=>hits,fields:{items:[field],load(){}}}};
+  transport(t,request=>Function('Word','return '+request.body.code)({run:fn=>fn({document,sync:async()=>{}}),Style:{caption:'Caption'},FieldType:{seq:'Seq'}}));
+  const f=register(t,config({autoHide:false}));
+  const result=await f.call('word_insert_caption',args);
+  assert.deepEqual(edits,[['outside the table','After'],['text',args.label+' ','Start'],
+    ['field','End','Seq',args.label+' \\* ARABIC'],['text',' '+args.caption,'End'],
+    ['bookmark through','After',result.bookmark],'refresh SEQ']);
+  assert.equal(result.caption,caption.text);
+  assert.equal(result.number,bookmark.text);
+  assert.equal(result.besideTable,true);
+});
+
+test('a reference by label and number bookmarks the matching native caption and inserts a live REF',async t=>{
+  const args={anchor_text:'[[tab-results]]',position:'replace',label:'Table',number:2};
+  const edits=[];
+  const range={text:String(args.number),load(){},paragraphs:{getFirst:()=>paragraph},
+    compareLocationWith:()=>({value:'Equal'}),getRange(location){
+      if(location==='After') return {location};
+      assert.equal(location,'Start');
+      return {expandTo:end=>({insertBookmark(name){edits.push(['bookmark through',end.location,name]);}})};
+    }};
+  const field={code:'SEQ '+args.label,result:range};
+  const fields={load(){},items:[{code:'SEQ Figure'},
+    {code:field.code,result:{text:'1',load(){},getRange(){assert.fail('wrong caption');}}},field]};
+  const paragraph={load(){},fields:{load(){},items:[field]},getRange:()=>({expandTo:()=>({text:args.label+' ',load(){}})})};
+  const hit={paragraphs:{getFirst:()=>paragraph},insertText(text,where){
+    edits.push(['prefix',text,where]);return {insertField(location,type,code){
+      edits.push(['field',location,type,code]);return {updateResult(){edits.push('refresh REF');},result:{text:range.text,load(){}}};
+    }};
+  }};
+  const document={getBookmarkRangeOrNullObject:()=>({...range,isNullObject:false}),body:{fields,search:()=>({items:[hit],getFirst:()=>hit,load(){}})}};
+  transport(t,request=>Function('Word','return '+request.body.code)({run:fn=>fn({document,sync:async()=>{}}),FieldType:{ref:'Ref'}}));
+  const f=register(t,config({autoHide:false}));
+  const result=await f.call('word_insert_cross_reference',args);
+  assert.deepEqual(edits,[['bookmark through','After',result.bookmark],['prefix',args.label+' ','Replace'],
+    ['field','After','Ref',result.bookmark+' \\h'],'refresh REF']);
+  assert.equal(result.text,args.label+' '+args.number);
+  assert.equal(result.bookmarkCreated,true);
+});
+
+test('caption listing includes native table and equation SEQ fields, in document order',async t=>{
+  const captions=[{label:'Table',number:'3',text:'Table 3 Results',bookmarks:[]},
+    {label:'Equation',number:'1',text:'(1)',bookmarks:['_Ref123']}];
+  const items=captions.map(caption=>({code:' SEQ '+caption.label+' \\* ARABIC',result:{text:caption.number,load(){},
+    paragraphs:{getFirst:()=>({text:caption.text,load(){}})},getRange:()=>({getBookmarks(includeHidden){
+      return {value:includeHidden ? caption.bookmarks : []};
+    }})}}));
+  items.splice(1,0,{code:'REF _Ref123'});
+  const document={body:{fields:{items,load(){}}}};
+  transport(t,request=>Function('Word','return '+request.body.code)({run:fn=>fn({document,sync:async()=>{}})}));
+  const f=register(t,config({autoHide:false}));
+  assert.deepEqual(await f.call('word_list_captions'),{captions});
+});
+
+test('caption tools validate their arguments before any document access',async t=>{
   const fixture=await binaryFixture(t);
   const requests=transport(t,()=>null),f=register(t,config({autoHide:false}));
   const base={filePath:fixture.filePath,anchor_text:'a',caption:'c'};
-  await assert.rejects(f.call('word_insert_figure',{...base,filePath:'rel.png'}),/absolute path/);
-  for(const label of ['Fig ure','1Fig','Fig"']) await assert.rejects(f.call('word_insert_figure',{...base,label}),/label must be one word/);
-  for(const bookmark of ['has space','9start','x'.repeat(41)]) await assert.rejects(f.call('word_insert_figure',{...base,bookmark}),/bookmark must start/);
-  await assert.rejects(f.call('word_insert_figure',{...base,width:0}),/width must be positive/);
-  await assert.rejects(f.call('word_insert_cross_reference',{bookmark:'a b',anchor_text:'a'}),/not a valid Word bookmark/);
+  await assert.rejects(f.call('word_insert_caption',{...base,filePath:'rel.png'}),/absolute path/);
+  for(const label of ['Fig ure','1Fig','Fig"']) await assert.rejects(f.call('word_insert_caption',{...base,label}),/label must be one word/);
+  for(const bookmark of ['has space','9start','x'.repeat(41)]) await assert.rejects(f.call('word_insert_caption',{...base,bookmark}),/bookmark must start/);
+  await assert.rejects(f.call('word_insert_caption',{...base,width:0}),/width must be positive/);
+  for(const key of ['caption_position','image_style','width'])
+    await assert.rejects(f.call('word_insert_caption',{anchor_text:'a',caption:'c',[key]:key==='width'?10:'above'}),new RegExp(key+' requires filePath'));
+  const xref={anchor_text:'a'};
+  for(const target of [{},{bookmark:'b',label:'Table',number:1},{label:'Table'},{number:1}])
+    await assert.rejects(f.call('word_insert_cross_reference',{...xref,...target}),/either bookmark, or label and number/);
+  await assert.rejects(f.call('word_insert_cross_reference',{...xref,bookmark:'a b'}),/not a valid Word bookmark/);
+  await assert.rejects(f.call('word_insert_cross_reference',{...xref,label:'Ta ble',number:1}),/label must be one word/);
+  await assert.rejects(f.call('word_insert_cross_reference',{...xref,label:'Table',number:1.5}),/non-negative integer/);
   assert.equal(requests.length,0);
-  await f.call('word_insert_figure',{...base,label:'图'}).catch(()=>{});
-  assert.equal(requests.length,1,'a CJK label is accepted');
+  await f.call('word_insert_caption',{...base,label:'图'}).catch(()=>{});
+  await f.call('word_insert_cross_reference',{...xref,label:'表',number:2}).catch(()=>{});
+  assert.equal(requests.length,2,'CJK labels and the label+number form reach the document');
 });
 
+test('page lookup validates the phrase and limit before document access and reports page indexes',async t=>{
+  const query='Results "quoted"',pageNumbers=[4,5],paragraph='Figure 3 '+query,searches=[];
+  const hits=[{pages:{items:pageNumbers.map(index=>({index})),load(){}},
+    paragraphs:{getFirst:()=>({text:paragraph,load(){}})}},
+    {pages:{load(){assert.fail('hits past max_results must not be loaded');}}}];
+  const requests=transport(t,request=>Function('Word','return '+request.body.code)({run:fn=>fn({document:{
+    body:{search(...args){searches.push(args);return {items:hits,load(){}};}},
+    activeWindow:{activePane:{pages:{items:Array(9),load(){}}}}},sync:async()=>{}})}));
+  const f=register(t,config({autoHide:false}));
+  for(const query of ['','a\nb','x'.repeat(256)]) await assert.rejects(f.call('word_find_page',{query}),/single-paragraph phrase/);
+  for(const max_results of [0,51,1.5]) await assert.rejects(f.call('word_find_page',{query:'q',max_results}),/max_results/);
+  assert.equal(requests.length,0);
+  const match_case=false;
+  assert.deepEqual(await f.call('word_find_page',{query,match_case,max_results:1}),
+    {pageCount:9,total:hits.length,matches:[{pages:pageNumbers,paragraph}]});
+  assert.deepEqual(searches,[[query,{matchCase:match_case}]]);
+});

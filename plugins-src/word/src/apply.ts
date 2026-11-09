@@ -8,7 +8,7 @@ import { rejectUnknownArguments } from '../../shared/office-arguments.ts';
 import { objectSchema, jsonSchema, textRender } from './schemas.ts';
 import { registerZoteroTools } from './zotero.ts';
 import { registerImageTools } from './images.ts';
-import { registerFigureTools } from './figures.ts';
+import { registerCaptionTools } from './captions.ts';
 import { name, type Config } from './config.ts';
 import type { Tool, AddTool, Args, Context, Execution, ObjectSchema, Render, Schema } from '../../shared/types.ts';
 import type { PaneList } from './transport.ts';
@@ -121,7 +121,7 @@ export function apply(ctx: Context, config: Config) {
       return response.result ?? null;
     });
   const staticNames = new Set([
-    'execute_office_js', 'list_documents', 'select_document', 'pane_visibility', 'insert_image', 'render_page', 'insert_figure', 'insert_cross_reference', 'list_figures',
+    'execute_office_js', 'list_documents', 'select_document', 'pane_visibility', 'insert_image', 'render_page', 'insert_caption', 'insert_cross_reference', 'list_captions', 'find_page',
     'zotero_insert_citation', 'zotero_insert_bibliography', 'zotero_refresh', 'zotero_inspect', 'zotero_set_style',
   ]);
   startCatalog(ctx, 'Word', config,
@@ -166,7 +166,7 @@ export function apply(ctx: Context, config: Config) {
     },
   );
   registerImageTools(add, ctx, config, hideOnce, targetBody, evaluateNow);
-  registerFigureTools(add, evaluateNow);
+  registerCaptionTools(add, evaluateNow);
   const summary = {
     name: 'word',
     description: 'Read, edit, and inspect the current Word document with native word_* tools, including paragraphs, lists, tracked edits, captions, citations, and rendered page review.',

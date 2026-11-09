@@ -14,52 +14,91 @@ export function registerImageTools(
   targetBody: (exec: Execution) => { target?: string },
   evaluateNow: (code: string, exec: Execution) => Promise<unknown>,
 ) {
+  const renderedPage = {
+    type: 'object',
+    properties: { page: { type: 'integer' }, image: imageSchema },
+    required: ['page', 'image'],
+    additionalProperties: false,
+  } as const;
+  type Helper = { page: number; base64: string; mimeType: string };
+  const save = async (item: Helper) => {
+    const data = Buffer.from(item.base64, 'base64');
+    assertPng(data, 'dsh-word helper did not return a PNG');
+    const image = await ctx.attachments.saveImage({
+      data,
+      mediaType: item.mimeType,
+      name: 'word-page-' + item.page + '.png',
+    });
+    return { page: item.page, image: { ...image, attachmentId: String(image.attachmentId) } };
+  };
   add(
     'word_render_page',
-    'Render one page of the current Word document and return PNG directly for visual inspection. page is one-based. The Windows helper exports and rasterizes the selected document; no PDF renderer is needed on the DSH machine. Returns pageCount with the image; does not call a reviewer model.',
-    { page: { type: 'integer', description: 'One-based page number in the paginated Word document.' } },
-    ['page'],
+    'Render pages of the current Word document and return PNGs directly for visual inspection. Pass page for one page, or pages (up to 8, one-based) to see several: the document is exported once per call, so batching nearby pages is much faster than separate calls. Use word_find_page to learn which page holds a heading, caption or passage. The Windows helper exports and rasterizes the selected document; no PDF renderer is needed on the DSH machine. Returns pageCount with the images; does not call a reviewer model.',
+    {
+      page: { type: 'integer', description: 'One-based page number; use pages instead for several.' },
+      pages: { type: 'array', items: { type: 'integer' }, description: 'One-based page numbers, 1 to 8 distinct values, returned in this order.' },
+    },
+    [],
     {
       type: 'object',
-      properties: { page: { type: 'integer' }, pageCount: { type: 'integer' }, image: imageSchema },
-      required: ['page', 'pageCount', 'image'],
+      properties: { pageCount: { type: 'integer' }, pages: { type: 'array', items: renderedPage } },
+      required: ['pageCount', 'pages'],
       additionalProperties: false,
     },
     async (args, exec) => {
-      if (!Number.isSafeInteger(args.page) || args.page < 1)
-        throw new Error('page must be a positive one-based integer');
+      if ((args.page === undefined) === (args.pages === undefined)) throw new Error('pass either page or pages');
+      const pages = args.pages ?? [args.page as number];
+      if (!Array.isArray(pages) || pages.length < 1 || pages.length > 8 || new Set(pages).size !== pages.length
+        || pages.some(page => !Number.isSafeInteger(page) || page < 1))
+        throw new Error('pages must hold 1 to 8 distinct positive one-based integers');
       await hideOnce(exec);
-      const rendered = await requestHelper<{ base64: string; mimeType: string; pageCount: number }>(
+      const rendered = await requestHelper<{ pageCount: number; pages: Helper[] }>(
         config,
         '/word/render',
-        { page: args.page, longEdge: config.renderLongEdge, ...targetBody(exec) },
+        { pages, longEdge: config.renderLongEdge, ...targetBody(exec) },
         exec.signal,
       );
-      const data = Buffer.from(rendered.base64, 'base64');
-      assertPng(data, 'dsh-word helper did not return a PNG');
-      const image = await ctx.attachments.saveImage({
-        data,
-        mediaType: rendered.mimeType,
-        name: 'word-page-' + args.page + '.png',
-      });
-      return {
-        page: args.page,
-        pageCount: rendered.pageCount,
-        image: { ...image, attachmentId: String(image.attachmentId) },
-      };
+      const saved = [];
+      for (const item of rendered.pages) saved.push(await save(item));
+      return { pageCount: rendered.pageCount, pages: saved };
     },
     (_args, value) => [
       {
         type: 'text',
         text: JSON.stringify({
-          page: value.page,
           pageCount: value.pageCount,
-          width: value.image.width,
-          height: value.image.height,
+          pages: value.pages.map(item => ({ page: item.page, width: item.image.width, height: item.image.height })),
         }),
       },
-      { type: 'image', attachment: value.image },
+      ...value.pages.map(item => ({ type: 'image' as const, attachment: item.image })),
     ],
+  );
+  add(
+    'word_find_page',
+    'Find which pages contain a literal phrase in the document body, using Word\'s current pagination. Use it before word_render_page to look at a specific heading, caption (e.g. "Figure 3", or caption text from word_list_captions) or passage instead of guessing page numbers. Returns pageCount and, per match, its pages and the matched paragraph text (first 120 characters).',
+    {
+      query: { type: 'string', description: 'Literal phrase (single paragraph, up to 255 characters).' },
+      match_case: { type: 'boolean', description: 'Defaults to true.' },
+      max_results: { type: 'integer', description: 'Matches to report, 1 to 50; defaults to 10. total always counts every match.' },
+    },
+    ['query'],
+    objectSchema,
+    async (args, exec) => {
+      if (typeof args.query !== 'string' || !args.query || args.query.length > 255 || args.query.includes('\n'))
+        throw new Error('query must be a single-paragraph phrase of 1 to 255 characters');
+      const limit = args.max_results ?? 10;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new Error('max_results must be 1 to 50');
+      return evaluateNow(
+        '(async()=>{return await Word.run(async ctx=>{' +
+          'const hits=ctx.document.body.search(' + JSON.stringify(args.query) + ',{matchCase:' + (args.match_case ?? true) + '});' +
+          'hits.load("items");const all=ctx.document.activeWindow.activePane.pages;all.load("items");await ctx.sync();' +
+          'const shown=hits.items.slice(0,' + limit + ').map(h=>{const p=h.pages;p.load("items/index");const para=h.paragraphs.getFirst();para.load("text");return {p,para};});' +
+          'await ctx.sync();' +
+          'return {pageCount:all.items.length,total:hits.items.length,matches:shown.map(x=>({pages:x.p.items.map(i=>i.index),paragraph:x.para.text.slice(0,120)}))};' +
+          '});})()',
+        exec,
+      );
+    },
   );
   add(
     'word_insert_image',

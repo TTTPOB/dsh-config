@@ -15,8 +15,9 @@ Tool schemas define the parameters. This skill covers which tool to pick and the
 | A flat bullet or numbered list, or one more item | `word_edit_doc_list` |
 | Runs of empty paragraphs | `word_collapse_blank_paragraphs` |
 | Style counts, list numbering, table shape | `word_verify_doc` |
-| What a page looks like | `word_render_page` |
-| Numbered captions and references to them | `word_insert_figure`, `word_list_figures`, `word_insert_cross_reference` |
+| Pages containing a heading, caption or phrase | `word_find_page`: body only, using Word's current pagination |
+| What one or more pages look like | `word_render_page`: `page` for one, `pages` for up to eight in one export |
+| Numbered captions and references to them | `word_insert_caption`, `word_list_captions`, `word_insert_cross_reference` |
 | An image file from the DSH machine | `word_insert_image` |
 | Citations | `word_zotero_*` (last section) |
 | Styles, tables, fields, comments, headers, OOXML, anything else | `word_execute_office_js` |
@@ -119,7 +120,7 @@ Avoid `startNewList()` on a freshly inserted paragraph; it can throw. Adjacent i
 
 ## Fields, captions and pages
 
-- Figure numbers: `word_insert_figure` inserts an image file with a SEQ caption and a bookmark; `label` sets the caption word, such as `Figure` or `图`. It always inserts an image, so it cannot caption an existing table. Write in-text mentions as unique placeholders such as `[[fig-overview]]` and replace them with `word_insert_cross_reference`. `word_list_figures` lists existing captions and their bookmarks. Never type or regex-renumber these numbers.
+- Caption numbers: `word_insert_caption` inserts a numbered SEQ field for a label such as `Figure`, `Table`, `Equation` or `图`. Pass `filePath` only when inserting the image as well. To caption an existing table, anchor on unique text in a cell and set `position: "before"` for a caption above the whole table. `word_list_captions` lists SEQ numbers and their bookmarks. Write in-text mentions as unique placeholders such as `[[fig-overview]]`, then replace them with `word_insert_cross_reference` by bookmark or by label and current number, including for captions made in Word without a bookmark. Never type or regex-renumber these numbers.
 - After adding, removing or renaming headings, refresh an existing table of contents: `body.fields.getByTypes(["TOC"])`, load `code`, sync, then `updateResult()`. Do not add one unasked. If the client treats fields as read-only, ask the user to update it in Word.
 - Page numbers in headers and footers are fields (`range.insertField("End", "Page")`), never typed text.
 - `range.pages` (WordApiDesktop 1.2) gives the page of a range. Check `Office.context.requirements.isSetSupported(...)` or catch `ApiNotFound`.
@@ -140,7 +141,7 @@ Avoid `startNewList()` on a freshly inserted paragraph; it can throw. Adjacent i
 
 ## Longer documents
 
-Write one section per call (heading, body and its table) so the user sees progress and you can check state. Fix the outline first. Start each later call by reading the existing headings and comparing them with the outline, so a repeated call does not leave a duplicate section. Constraints such as length or permitted sources hold until the user lifts them; check a stated page count before finishing, by rendering or with `range.pages`.
+Write one section per call (heading, body and its table) so the user sees progress and you can check state. Fix the outline first. Start each later call by reading the existing headings and comparing them with the outline, so a repeated call does not leave a duplicate section. Constraints such as length or permitted sources hold until the user lifts them; check a stated page count before finishing with `word_find_page` or `word_render_page`.
 
 Lead a summary with the conclusion, not a list of figures. A new legal document in a blank file without a template uses Times New Roman, set per paragraph, unless the user names a font. Terms, caps, dates and amounts are the user's decisions.
 
@@ -150,7 +151,7 @@ Delete through paragraph references taken from one load; never compute an index,
 
 1. Read back every edit (text, style, list state and font) and fix differences before reporting.
 2. After structural or formatting changes, run `word_verify_doc`.
-3. When layout matters (fonts, spacing, tables, breaks, headers, images), render the affected pages with `word_render_page` and look for overflow, split tables, stranded headings and inconsistent fonts. Edits move content between pages, so locate it again before rendering. Keep track of the changed pages you rendered and name any you did not.
+3. When layout matters (fonts, spacing, tables, breaks, headers, images), render the affected pages with `word_render_page` and look for overflow, split tables, stranded headings and inconsistent fonts. Edits move content between pages, so locate it again with `word_find_page` before rendering. Batch up to eight affected pages with `pages`. Keep track of the changed pages you rendered and name any you did not.
 4. Read the document again after the user switches documents, reloads the pane or edits it by hand.
 5. Report what changed and what was checked. Say "throughout" only for what you inspected in full.
 ## Examples

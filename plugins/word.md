@@ -26,7 +26,7 @@ helper 的部署与接口见 ops 仓库的 Office Helper 文档。页面在 Wind
 1. 加载 word skill，按请求确定要读取、修改或检查的内容。
 2. 只连了一个文档时直接操作。连了多个时，先用 word_list_documents 查看，再用 word_select_document 选定；选择按 DSH 会话记住。选定的文档关闭后工具会报错，不会换到别的文档。
 3. 用 word_search_doc_text 定位，再用 word_read_doc_section 读取目标段落或章节。大文档优先按范围读取，避免一次枚举全文。
-4. 修改最小必要范围，读回文字与格式；排版变化用 word_render_page 查看。
+4. 修改最小必要范围，读回文字与格式；排版变化先用 word_find_page 定位，再用 word_render_page 批量查看。
 
 自有工具随插件注册；其余工具的参数来自 helper `/catalog` 提供的运行时 schema。启动时先注册缓存中的目录工具，helper 离线时这些工具也从会话开始就存在；没有缓存且目录尚未获取时只有自有工具可用。离线后保留上次成功获取的工具。已知目录工具的返回值类型由插件声明，helper 新增的工具返回通用 JSON。发现、重试与刷新配置见[源码说明](<../plugins-src/README.md#helper-目录与生命周期>)。
 
@@ -43,11 +43,12 @@ helper 的部署与接口见 ops 仓库的 Office Helper 文档。页面在 Wind
 | word_collapse_blank_paragraphs | 合并连续空段落，保留携带结构内容的段落 |
 | word_verify_doc | 检查样式分布、编号和表格结构；视觉效果需看渲染 |
 | word_execute_office_js | 在 Word.run 内执行可信异步代码；直接使用 context，修改后显式同步 |
-| word_render_page | 把指定页面渲染成 PNG，并返回总页数 |
+| word_render_page | 用 `page` 指定一页，或用 `pages` 一次导出最多 8 个不同的页码；返回 PNG 和总页数 |
+| word_find_page | 按 Word 当前分页查找正文中的短语，返回匹配页码和总页数 |
 | word_insert_image | 插入 DSH 机器上的图片；选区插入会替换选区 |
-| word_insert_figure | 在锚点段落前后插入图片和 SEQ 编号图注，给“标签 + 编号”加书签，并刷新 SEQ/REF 域 |
-| word_insert_cross_reference | 在锚点处插入指向图注书签的 REF 域；可用唯一占位符 replace |
-| word_list_figures | 按文档顺序列出 SEQ 图注的标签、编号、图注文字和书签 |
+| word_insert_caption | 像 Word“插入题注”一样，在锚点段落（锚点在表格里时为整张表）前后插入 SEQ 编号题注，可选同时插入图片；给编号加书签，并刷新该标签的 SEQ 域和全部 REF 域 |
+| word_insert_cross_reference | 在锚点处插入 REF 域；目标用书签，或用“标签 + 当前编号”（自动为目标编号创建隐藏书签，即使是 Word 自带题注）。可用唯一占位符 replace |
+| word_list_captions | 按文档顺序列出所有 SEQ 域的标签、编号、所在段落文字和书签；SEQ 不限于题注，公式编号等也会列出 |
 | word_pane_visibility | 显示或隐藏任务窗格，保留运行时 |
 
 ## Zotero 原生引文
