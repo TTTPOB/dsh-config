@@ -134,6 +134,7 @@ No. We've confirmed that latency increases over time and narrowed it down to the
 
 I also need to remind you I don't work for a bank vault holds gold. Don't consider those race conditions that can only happen in theory, focus on the ones that can happen in practice.
 As for the safety, don't make it too complicated, most of the case we don't need to worry about the same user process on the same machine. after all if we have to worry about that, our system is already compromised. so keep it simple.
+Don't design for or report symlink-related problems (a configured path, or a file next to it, being a symbolic link). Treat paths as plain files and directories.
 
 ## DSH Harness
 
