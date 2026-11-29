@@ -9,8 +9,8 @@ verifiedCompatibility:
   "@deepseek-ai/dsh-host-frontend-static@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-ptc-runtime-node@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-session-persistence-jsonl@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
-  "@deepseek-ai/dsh-session-query@0.2.2-rc.5-fork4": ["0.2.2-rc.5"]
-  "@deepseek-ai/dsh-session-query-sqlite@0.2.2-rc.5-fork4": ["0.2.2-rc.5"]
+  "@deepseek-ai/dsh-session-query@0.2.2-rc.5-fork5": ["0.2.2-rc.5"]
+  "@deepseek-ai/dsh-session-query-sqlite@0.2.2-rc.5-fork5": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-subagent@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-cordis@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-executor-ptc@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
@@ -48,14 +48,14 @@ packages:
   - package: "@deepseek-ai/dsh-session-query"
     scope: global-override
     policy: release
-    version: 0.2.2-rc.5-fork4
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork9/deepseek-ai-dsh-session-query-0.2.2-rc.5-fork4.tgz
+    version: 0.2.2-rc.5-fork5
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork10/deepseek-ai-dsh-session-query-0.2.2-rc.5-fork5.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-query-sqlite"
     scope: global-override
     policy: release
-    version: 0.2.2-rc.5-fork4
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork9/deepseek-ai-dsh-session-query-sqlite-0.2.2-rc.5-fork4.tgz
+    version: 0.2.2-rc.5-fork5
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork10/deepseek-ai-dsh-session-query-sqlite-0.2.2-rc.5-fork5.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-client-ui-plugin-manager"
     scope: global-override
