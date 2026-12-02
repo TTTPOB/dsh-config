@@ -134,6 +134,24 @@ Pi AI 1.6.0 的 Responses 路由只发 `x-client-request-id`，不再发 `sessio
 
 运行 `node --test tests/session-id-header.test.mjs` 验证。
 
+## SQLite 写入代理
+
+[sqlite-broker.mjs](<sqlite-broker.mjs>) 让沙箱里的 `syc`、`blc` 把 SQLite 写入交给本机 DSH Host；读取仍由 CLI 本地只读执行。插件通过 `shellEnv` 注入 `DSH_SQLITE_BROKER`。变量存在时，CLI 遇到连接失败、10 秒超时或代理报错，会报出错误和 socket 路径，不回退到本地写入。
+
+每条连接只处理一行 UTF-8 JSON 请求：`{"db":"/absolute/path/state.db","statements":[{"sql":"一条 SQL","params":[]}]}`，`params` 可省略，只接受 `null`、数字和字符串。代理仅打开规范化后与白名单精确匹配的数据库，在一个 `BEGIN IMMEDIATE` 事务中按序执行所有语句（锁等待最多 5 秒），出错回滚；请求不能自行提交事务或附加其他数据库。回复为一行 `{"ok":true}` 或 `{"ok":false,"error":"…"}`，接着断开连接，不返回查询结果。
+
+按[本地 ESM 插件](<../docs/install.md#本地-esm-插件>)在私有机器参数的 `localPlugins` 添加 `sqlite-broker.mjs`，只挂载一次。`config.allowedDatabases` 必须是非空的绝对路径列表；可选 `config.socketPath` 必须是绝对路径，省略时用 `$XDG_RUNTIME_DIR/dsh-sqlite-broker-<Host PID>.sock`，未设置 `XDG_RUNTIME_DIR` 会加载失败。不要把 socket 放在 `/tmp`，`workspace-write` 沙箱在那里使用私有挂载。
+
+**已知限制：** `ToolExecution` 不标识执行后端。如果配置把 Bash 的 subprocess 后端换成 SSH，受管环境也会转发，远端无法连接本机 socket；不要在该组合中启用此插件。普通 Bash 中调用 `ssh` 不会仅因插件启用就自动转发这个变量。
+
+```sh
+NODE_OPTIONS=--max-old-space-size=4096 node --test tests/sqlite-broker.test.mjs
+NODE_OPTIONS=--max-old-space-size=4096 node scripts/dsh-config.mjs check --machine workstation
+NODE_OPTIONS=--max-old-space-size=4096 node scripts/dsh-config.mjs update --machine workstation --offline
+```
+
+测试使用临时数据库和 socket；check／离线预览不会加载插件或更改 Host。
+
 ## Provider 路由提示词
 
 [provider-prompt.mjs](<provider-prompt.mjs>) 的 `config.rules` 写在对应插件项内。部署规则见[安装指南](<../docs/install.md#本地-esm-插件>)，声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)。
