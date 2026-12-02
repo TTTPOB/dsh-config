@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { apply, startBroker } from '../plugins/sqlite-broker.mjs';
@@ -61,7 +61,13 @@ test('a failed statement rolls back earlier writes without affecting committed r
   t.after(await startBroker({ socketPath, allowedDatabases }));
   assert.deepEqual(await request(socketPath, db, [schema, insert(1, 'kept')]), { ok: true });
   const attached = join(dir, 'external.sqlite');
-  for (const failure of [insert(1, 'duplicate'), { sql: 'COMMIT' }, { sql: 'ATTACH DATABASE ? AS other', params: [attached] }]) {
+  const failures = [
+    insert(1, 'duplicate'),
+    { sql: 'COMMIT' },
+    { sql: 'ATTACH DATABASE ? AS other', params: [attached] },
+    { sql: "INSERT INTO entries VALUES (4, 'first'); INSERT INTO entries VALUES (5, 'second')" },
+  ];
+  for (const failure of failures) {
     const reply = await request(socketPath, db, [insert(2, 'rolled back'), failure, insert(3, 'not run')]);
     assert.equal(reply.ok, false);
     assert.ok(reply.error);
@@ -71,7 +77,13 @@ test('a failed statement rolls back earlier writes without affecting committed r
 });
 
 test('the shell environment contributor exposes the listening socket until disposal', async t => {
-  const config = fixture(t);
+  const { dir, db, allowedDatabases } = fixture(t);
+  const runtimeDir = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = dir;
+  t.after(() => {
+    if (runtimeDir === undefined) delete process.env.XDG_RUNTIME_DIR;
+    else process.env.XDG_RUNTIME_DIR = runtimeDir;
+  });
   const disposers = [];
   let contributor;
   t.after(async () => {
@@ -89,11 +101,11 @@ test('the shell environment contributor exposes the listening socket until dispo
         return unregister;
       },
     },
-  }, config);
-  const env = contributor.resolve({ name: 'bash' });
+  }, { allowedDatabases });
+  const socketPath = contributor.resolve({ name: 'bash' }).DSH_SQLITE_BROKER;
   assert.ok(Object.hasOwn(contributor.variables, 'DSH_SQLITE_BROKER'));
-  assert.equal(env.DSH_SQLITE_BROKER, config.socketPath);
-  assert.deepEqual(await request(env.DSH_SQLITE_BROKER, config.db, [schema]), { ok: true });
+  assert.equal(dirname(socketPath), dir);
+  assert.deepEqual(await request(socketPath, db, [schema]), { ok: true });
   for (const dispose of disposers.splice(0).reverse()) await dispose();
-  assert.equal(existsSync(config.socketPath), false);
+  assert.equal(existsSync(socketPath), false);
 });

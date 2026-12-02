@@ -18,9 +18,6 @@ export const Config = {
         || !input.allowedDatabases.every(absolutePath)) {
         return { issues: [{ path: ['allowedDatabases'], message: 'Expected a nonempty list of absolute database paths' }] };
       }
-      if (input.socketPath !== undefined && !absolutePath(input.socketPath)) {
-        return { issues: [{ path: ['socketPath'], message: 'Expected an absolute socket path' }] };
-      }
       return { value: input };
     },
   },
@@ -40,7 +37,8 @@ function executeBatch(line, allowedDatabases) {
   )) throw new Error('Expected SQL statements with optional arrays of null, number or string parameters');
 
   mkdirSync(dirname(dbPath), { recursive: true });
-  const db = new DatabaseSync(dbPath, { timeout: 5000 });
+  // The lock wait blocks the Host event loop, so keep it short.
+  const db = new DatabaseSync(dbPath, { timeout: 1000 });
   try {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -48,7 +46,12 @@ function executeBatch(line, allowedDatabases) {
       db.setAuthorizer(action => action === constants.SQLITE_ATTACH || action === constants.SQLITE_TRANSACTION
         ? constants.SQLITE_DENY : constants.SQLITE_OK);
       try {
-        for (const { sql, params = [] } of request.statements) db.prepare(sql).run(...params);
+        for (const { sql, params = [] } of request.statements) {
+          const statement = db.prepare(sql);
+          // prepare() compiles only the first statement; reject the rest instead of skipping it.
+          if (sql.slice(statement.sourceSQL.length).trim()) throw new Error(`Expected one SQL statement: ${sql}`);
+          statement.run(...params);
+        }
       } finally {
         db.setAuthorizer(null);
       }
@@ -106,10 +109,9 @@ export async function startBroker({ socketPath, allowedDatabases }) {
 
 export async function apply(ctx, config) {
   const runtimeDir = process.env.XDG_RUNTIME_DIR;
-  if (config.socketPath === undefined && !absolutePath(runtimeDir)) {
-    throw new Error('sqlite-broker requires an absolute XDG_RUNTIME_DIR or an explicit socketPath');
-  }
-  const socketPath = config.socketPath ?? resolve(runtimeDir, `dsh-sqlite-broker-${process.pid}.sock`);
+  if (!absolutePath(runtimeDir)) throw new Error('sqlite-broker requires an absolute XDG_RUNTIME_DIR');
+  // The Host PID keeps concurrent Hosts from replacing each other's socket.
+  const socketPath = resolve(runtimeDir, `dsh-sqlite-broker-${process.pid}.sock`);
   await ctx.effect(async function* () {
     yield await startBroker({ socketPath, allowedDatabases: config.allowedDatabases });
     ctx.shellEnv.register({
