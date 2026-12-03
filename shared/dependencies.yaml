@@ -116,8 +116,8 @@ packages:
     scope: profile
     policy: release
     patchOnly: true
-    version: 0.9.2
-    url: https://github.com/TTTPOB/dsh-session-tools/releases/download/v0.9.2/dsh-session-tools-0.9.2.tgz
+    version: 0.10.0
+    url: https://github.com/TTTPOB/dsh-session-tools/releases/download/v0.10.0/dsh-session-tools-0.10.0.tgz
   - package: dsh-active-context
     scope: profile
     patchOnly: true
