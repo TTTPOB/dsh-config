@@ -37,6 +37,9 @@ localPlugins:
         - providers: [klaude-cl]
           match: "^tool_protocol_error: Model called an unavailable tool: "
           code: PI_AI_ERROR
+        - providers: [agy-gateway]
+          match: "^native_tool_blocked: "
+          code: PI_AI_ERROR
   - id: session-id-header
     module: session-id-header.mjs
     config:
