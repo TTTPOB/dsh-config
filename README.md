@@ -73,7 +73,7 @@ Web profile 统一启用 `@nagi-ovo/dsh-visualize`，使用依赖清单中的精
 
 ### 上游账户额度
 
-在私有机器参数中填写 `quota.accounts`，即可在 Web 中为所选 provider 展示 Sub2API 或 Claude Gateway 账户的 5h／7d 剩余额度。见[启用方法和示例](<docs/install.md#上游账户额度>)。
+在私有机器参数中填写 `quota.accounts`（共用账户）或 `quota.accountsByProvider`（各 provider 专用账户），即可在 Web 中为所选 provider 展示 Sub2API、Claude Gateway 或 agy Gateway 的 5h／7d 剩余额度。见[启用方法和示例](<docs/install.md#上游账户额度>)。
 
 ### Better Sidebar
 

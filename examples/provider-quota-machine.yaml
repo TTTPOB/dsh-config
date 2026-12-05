@@ -1,0 +1,34 @@
+schemaVersion: 1
+deployment:
+  home: /path/to/harness-home
+features:
+  sessionTools: false
+  activeContext: false
+  promptOverlay: false
+overrides: {}
+subagentModels:
+  - provider: deepseek-official
+    model: deepseek-flash
+subagentDefault:
+  provider: deepseek-official
+  model: deepseek-flash
+providers:
+  set:
+    klaude-cl:
+      baseURL: https://claude-gateway.example.invalid/v1
+  add:
+    agy-gateway:
+      displayName: agy Gateway
+      api: openai-responses
+      baseURL: https://agy-gateway.example.invalid/v1
+      apiKeyEnv: AGY_GATEWAY_API_KEY
+      models: []  # Fill in models discovered by the gateway.
+quota:
+  provider: [klaude-cl, agy-gateway]
+  accounts:
+    - { id: "13", label: "Claude", windows: [7d] }
+  accountsByProvider:
+    agy-gateway:
+      - { id: "Gemini-Models", label: "agy Gemini" }
+homePrivate: '- insert: []'
+webPrivate: '- insert: []'

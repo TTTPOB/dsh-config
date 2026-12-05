@@ -115,6 +115,64 @@ test('a provider list binds the same accounts under each provider with its own k
   }
 });
 
+test('provider-specific quota accounts replace the fallback only for that provider', t => {
+  const providerId = 'demo-gateway';
+  const provider = { baseURL: 'https://demo.example.invalid:8443/v1', apiKeyEnv: 'DEMO_GATEWAY_KEY' };
+  const account = { id: 'demo-pool', label: 'Demo Pool', windows: ['7d'] };
+  let fallbackId;
+  let fallbackAccounts;
+  const { rows } = renderQuotaFixture(t, machine => {
+    fallbackId = 'klaude-cl';
+    fallbackAccounts = machine.quota.accounts;
+    machine.providers.add = { [providerId]: provider };
+    machine.quota.provider = [fallbackId, providerId];
+    machine.quota.accountsByProvider = { [providerId]: [account] };
+  });
+  const bindings = rows[0].entry.config.providerQuotas;
+  assert.deepEqual(bindings.map(({ providerId }) => providerId), [fallbackId, providerId]);
+  const [fallback, custom] = bindings.map(({ source }) => source);
+  assert.equal(custom.request.url, new URL('/_dsh/quota', provider.baseURL).href);
+  assert.equal(custom.request.authRef, provider.apiKeyEnv);
+  assert.deepEqual(custom.response.metrics.map(({ label }) => label), account.windows.map(window => account.label + ' ' + window));
+  assert.ok(custom.response.metrics.every(({ valuePath }) => valuePath.includes(`["${account.id}"]`)));
+  for (const { id } of fallbackAccounts) {
+    assert.ok(fallback.response.metrics.some(({ valuePath }) => valuePath.includes(`["${id}"]`)));
+  }
+  assert.ok(fallback.response.metrics.every(({ valuePath }) => !valuePath.includes(`["${account.id}"]`)));
+});
+
+test('provider-specific quota accounts alone activate credits and a Web binding', t => {
+  const providerId = 'klaude-cl';
+  const account = { id: 'direct-pool', label: 'Direct' };
+  const { rows, webPackage } = renderQuotaFixture(t, machine => {
+    machine.quota = { provider: providerId, accountsByProvider: { [providerId]: [account] } };
+  });
+  assert.ok(Object.hasOwn(webPackage.dependencies, 'dsh-credits'));
+  const [binding] = rows[0].entry.config.providerQuotas;
+  assert.equal(binding.providerId, providerId);
+  assert.ok(binding.source.response.metrics.length > 0);
+  for (const { valuePath } of binding.source.response.metrics) assert.ok(valuePath.includes(`["${account.id}"]`));
+});
+
+test('quota rejects invalid overrides and a selected provider without accounts', t => {
+  const account = { id: 'example-pool', label: 'Example' };
+  for (const [accountsByProvider, expected] of [
+    [[account], /must map provider IDs/],
+    [{ 'klaude-cl': [] }, /must be a nonempty array/],
+    [{ 'klaude-openai': [account] }, /must be selected in quota\.provider/],
+    [{ 'klaude-cl': [{ ...account, id: 'invalid.id' }] }, /quota\.accountsByProvider\.klaude-cl\[\]\.id must be/],
+  ]) {
+    assert.throws(() => renderQuotaFixture(t, machine => {
+      machine.quota.accountsByProvider = accountsByProvider;
+    }), expected);
+  }
+  assert.throws(() => renderQuotaFixture(t, machine => {
+    machine.quota = {
+      provider: ['klaude-cl', 'klaude-openai'], accountsByProvider: { 'klaude-cl': [account] },
+    };
+  }), /quota\.provider klaude-openai requires accounts/);
+});
+
 test('named quota accounts keep their IDs in metric keys and JSONPaths', t => {
   const { rows } = renderQuotaFixture(t, machine => {
     machine.quota.accounts.push({ id: 'claude-demo_1', label: 'Claude' });

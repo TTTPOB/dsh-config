@@ -56,11 +56,23 @@ quota:
     - { id: "13", label: "B", windows: [7d] }  # 只显示 7d
 ```
 
-dsh-credits 只显示当前模型所属 provider 的额度绑定，不会回退到其他 provider；平时会切换的 provider 都要列进 `provider`，每个生成一份绑定，账户相同，Key 和端点各取自该 provider。默认端点取选定 provider 合并后 `baseURL` 的 origin，再拼接 `/_dsh/quota`，例如 `https://gateway.example.invalid/v1` 得到 `https://gateway.example.invalid/_dsh/quota`。额度服务若不在同一 origin，在私有参数中设置 `quota.url` 为服务的完整 URL。`authRef` 引用同一 provider 合并后的 `apiKeyEnv`；渲染不读取 Key。实际运行时须让 Web Host 能按该引用取得已有 LLM Key。
+dsh-credits 只显示当前模型所属 provider 的额度绑定，不会回退到其他 provider；把平时要看的 provider 都列入 `quota.provider`。每个 provider 默认使用共用的 `quota.accounts`；如需另选账户，在 `quota.accountsByProvider` 按 provider ID 写非空列表，**替换**该 provider 的整个账户列表，不与共用列表合并。每个所选 provider 至少要有一个账户；全部单独指定时可省略共用列表。agy 的 `Gemini Models` 池使用账户 ID `Gemini-Models`，例如：
 
-有选中账户的机器仅在 Web profile 安装精确 npm registry 版本 `dsh-credits@0.4.5`，由 Web patch 挂载，不重复使用包的 bundle。每个选中账户默认生成 `<label> 5h` 和 `<label> 7d`，`windows` 可只选其中一部分，例如上游不再设 5h 限额的账户写 `windows: [7d]`；服务返回 `null` 的窗口不会被插件计作 0。以[只选 B 的公开示例](<../examples/server-machine.yaml>)验证结构：`pnpm check examples/server-machine.yaml`。填写私有参数后，先运行 `pnpm check --machine <name>`，再按正常维护流程部署并验收。
+```yaml
+quota:
+  provider: [klaude-openai, klaude-cl, agy-gateway]
+  accounts:
+    - { id: "13", label: "Claude", windows: [7d] }
+  accountsByProvider:
+    agy-gateway:
+      - { id: "Gemini-Models", label: "agy Gemini" }
+```
 
-省略 `quota` 或清空 `accounts` 不生成额度配置，也不接管已存在的插件配置。如果这台机器曾经部署本仓库生成的额度行，要撤下该行需同时在 `rowOps.web.retire` 加入 `dsh-credits`，避免保守合并继续保留旧行；重新启用前先移除该 retire 项。
+每份绑定的默认端点取该 provider 合并后 `baseURL` 的 origin，再拼接 `/_dsh/quota`，例如 `https://gateway.example.invalid/v1` 得到 `https://gateway.example.invalid/_dsh/quota`。如果所有所选 provider 共用另一个额度端点，在私有参数中设置 `quota.url` 为该服务的完整 URL。`authRef` 引用同一 provider 合并后的 `apiKeyEnv`；渲染不读取 Key。实际运行时须让 Web Host 能按该引用取得已有 LLM Key（agy 网关未开启 Bearer 校验时可使用 provider 的占位值）。
+
+有选中账户的机器仅在 Web profile 安装精确 npm registry 版本 `dsh-credits@0.4.5`，由 Web patch 挂载，不重复使用包的 bundle。每个选中账户默认生成 `<label> 5h` 和 `<label> 7d`，`windows` 可只选其中一部分，例如上游不再设 5h 限额的账户写 `windows: [7d]`；服务返回 `null` 的窗口不会被插件计作 0。可用[共用账户示例](<../examples/server-machine.yaml>)和[按 provider 指定账户的示例](<../examples/provider-quota-machine.yaml>)验证结构：`pnpm check examples/provider-quota-machine.yaml`。填写私有参数后，先运行 `pnpm check --machine <name>`，再按正常维护流程部署并验收。
+
+省略 `quota`，或让 `accounts` 和 `accountsByProvider` 都为空，就不生成额度配置，也不接管已存在的插件配置。如果这台机器曾经部署本仓库生成的额度行，要撤下该行需同时在 `rowOps.web.retire` 加入 `dsh-credits`，避免保守合并继续保留旧行；重新启用前先移除该 retire 项。
 
 ### 本地 ESM 插件
 

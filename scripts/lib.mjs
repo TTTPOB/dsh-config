@@ -56,34 +56,30 @@ export function readYaml(path) {
 
 const QUOTA_WINDOWS = ['5h', '7d'];
 
-function quotaAccounts(quota) {
-  if (quota === undefined) return [];
+function quotaAccountLists(quota = {}) {
   assert.ok(quota && typeof quota === 'object' && !Array.isArray(quota), 'quota must be an object');
-  const { accounts = [] } = quota;
+  const { accounts = [], accountsByProvider = {} } = quota;
   assert.ok(Array.isArray(accounts), 'quota.accounts must be an array');
-  return accounts;
+  assert.ok(accountsByProvider && typeof accountsByProvider === 'object' && !Array.isArray(accountsByProvider),
+    'quota.accountsByProvider must map provider IDs to account lists');
+  for (const [providerId, list] of Object.entries(accountsByProvider)) {
+    assert.ok(Array.isArray(list) && list.length > 0, `quota.accountsByProvider.${providerId} must be a nonempty array`);
+  }
+  return { accounts, accountsByProvider };
 }
 
-function providerQuotas(quota, defaults, providers) {
-  const accounts = quotaAccounts(quota);
-  if (!accounts.length) return;
-  // dsh-credits shows only the binding of the current model's provider, so each listed provider gets its own binding.
-  const selected = quota.provider ?? defaults.provider;
-  const providerIds = Array.isArray(selected) ? selected : [selected];
-  assert.ok(providerIds.length > 0 && new Set(providerIds).size === providerIds.length,
-    'quota.provider must be a provider ID or a nonempty list of distinct provider IDs');
-
+function quotaMetrics(accounts, path) {
   const ids = new Set();
-  const metrics = accounts.flatMap(account => {
+  return accounts.flatMap(account => {
     const { id, label, windows = QUOTA_WINDOWS } = account ?? {};
     assert.ok(typeof id === 'string' && /^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id),
-      'quota.accounts[].id must be a string matching ^[A-Za-z0-9][A-Za-z0-9_-]*$');
-    assert.ok(typeof label === 'string' && label.trim(), 'quota.accounts[].label must be a nonempty string');
-    assert.ok(!ids.has(id), 'Duplicate quota account id');
+      `${path}[].id must be a string matching ^[A-Za-z0-9][A-Za-z0-9_-]*$`);
+    assert.ok(typeof label === 'string' && label.trim(), `${path}[].label must be a nonempty string`);
+    assert.ok(!ids.has(id), `Duplicate quota account id in ${path}`);
     ids.add(id);
     assert.ok(Array.isArray(windows) && windows.length > 0 && new Set(windows).size === windows.length
       && windows.every(window => QUOTA_WINDOWS.includes(window)),
-      `quota.accounts[].windows must be a nonempty list of distinct values from ${QUOTA_WINDOWS.join(', ')}`);
+      `${path}[].windows must be a nonempty list of distinct values from ${QUOTA_WINDOWS.join(', ')}`);
     return QUOTA_WINDOWS.filter(window => windows.includes(window)).map(window => {
       const path = `$.accounts["${id}"].windows["${window}"]`;
       return {
@@ -96,8 +92,26 @@ function providerQuotas(quota, defaults, providers) {
       };
     });
   });
+}
+
+function providerQuotas(quota, defaults, providers) {
+  const { accounts, accountsByProvider } = quotaAccountLists(quota);
+  const overriddenIds = Object.keys(accountsByProvider);
+  if (!accounts.length && !overriddenIds.length) return;
+  // dsh-credits shows only the binding of the current model's provider, so each listed provider gets its own binding.
+  const selected = quota.provider ?? defaults.provider;
+  const providerIds = Array.isArray(selected) ? selected : [selected];
+  assert.ok(providerIds.length > 0 && new Set(providerIds).size === providerIds.length,
+    'quota.provider must be a provider ID or a nonempty list of distinct provider IDs');
+  for (const providerId of overriddenIds) {
+    assert.ok(providerIds.includes(providerId), `quota.accountsByProvider.${providerId} must be selected in quota.provider`);
+  }
   return providerIds.map(providerId => {
     assert.ok(typeof providerId === 'string' && Object.hasOwn(providers, providerId), 'quota.provider must name a configured provider');
+    const override = Object.hasOwn(accountsByProvider, providerId);
+    const selectedAccounts = override ? accountsByProvider[providerId] : accounts;
+    assert.ok(selectedAccounts.length, `quota.provider ${providerId} requires accounts`);
+    const metrics = quotaMetrics(selectedAccounts, override ? `quota.accountsByProvider.${providerId}` : 'quota.accounts');
     const { apiKeyEnv: authRef, baseURL } = providers[providerId];
     assert.ok(typeof authRef === 'string' && authRef.trim(), 'quota.provider requires apiKeyEnv');
     const input = quota.url === undefined ? baseURL : quota.url;
@@ -399,7 +413,8 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
   const globalWorkspace = structuredClone(installation?.globalWorkspace ?? snapshot('global-workspace.yaml', { packages: ['.'] }));
   const profiles = structuredClone({ web: installation?.webPackage ?? snapshot('web.package.json', { private: true }), ...installation?.profiles });
   const credits = 'dsh-credits';
-  const enableCredits = quotaAccounts(quota).length > 0;
+  const { accounts, accountsByProvider } = quotaAccountLists(quota);
+  const enableCredits = accounts.length > 0 || Object.keys(accountsByProvider).length > 0;
   const packages = catalog.packages.filter(item => item.package !== credits || enableCredits);
   if (enableCredits && packages.some(item => item.package === credits)) {
     profiles.web.dependencies ??= {};
