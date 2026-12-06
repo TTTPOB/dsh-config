@@ -47,7 +47,7 @@ localPlugins:
           match: '^(?:relay_transport_error:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"relay_transport_error")'
           code: TRANSPORT
         - providers: [agy-gateway]
-          match: '^(?:history_seed_failed:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"history_seed_failed")'
+          match: '^(?:(?:history_seed_failed|acp_disconnected):|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"(?:history_seed_failed|acp_disconnected)")'
           code: SERVER
         - providers: [agy-gateway]
           match: '^(?:upstream_rate_limited:|429\b|agy-gateway API error \(429\):|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"upstream_rate_limited")'

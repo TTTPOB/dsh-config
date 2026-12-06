@@ -162,6 +162,8 @@ test('defaults rules classify agy-gateway SSE and HTTP failures without touching
     ['SERVER', 'agy-gateway API error (502): {"code":"relay_transport_error","message":"Cloud Code relay connect failed","status":502,"type":"gateway_error","retryable":true}', 'TRANSPORT'],
     ['PI_AI_ERROR', 'history_seed_failed: could not write and verify native session history', 'SERVER'],
     ['SERVER', 'agy-gateway API error (500): {"code":"history_seed_failed","message":"could not write and verify native session history","status":500,"type":"gateway_error","retryable":false}', 'SERVER'],
+    ['PI_AI_ERROR', 'acp_disconnected: agy closed its output stream', 'SERVER'],
+    ['PI_AI_ERROR', 'agy-gateway API error (502): {"code":"acp_disconnected","message":"agy closed its input stream","status":502,"type":"gateway_error","retryable":true}', 'SERVER'],
     // Both SSE and HTTP 429 forms on agy-gateway map to non-retryable PI_AI_ERROR.
     ['RATE_LIMIT', 'upstream_rate_limited: agy reported a quota or rate limit; the request was not retried', 'PI_AI_ERROR'],
     ['RATE_LIMIT', 'agy-gateway API error (429): {"code":"upstream_rate_limited","message":"agy reported a quota or rate limit; the request was not retried","status":429,"type":"gateway_error","retryable":false}', 'PI_AI_ERROR'],
