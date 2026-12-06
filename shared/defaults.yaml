@@ -22,6 +22,9 @@ localPlugins:
   - id: stream-loop-guard
     module: stream-loop-guard.mjs
     config: {}
+  - id: agy-interrupt-guard
+    module: agy-interrupt-guard.mjs
+    config: {}
   - id: tool-call-hint
     module: tool-call-hint.mjs
     config: {}
@@ -43,9 +46,6 @@ localPlugins:
         - providers: [agy-gateway]
           match: '^(?:relay_transport_error:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"relay_transport_error")'
           code: TRANSPORT
-        - providers: [agy-gateway]
-          match: '^(?:empty_model_output:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"empty_model_output")'
-          code: EMPTY_RESPONSE
         - providers: [agy-gateway]
           match: '^(?:history_seed_failed:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"history_seed_failed")'
           code: SERVER

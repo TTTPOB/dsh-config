@@ -103,6 +103,12 @@ NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 
 运行 `node --test tests/stream-loop-guard.test.mjs` 验证检测和重试。设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 package.json 路径后，同一测试还会用真实 Loader 跑进程内 AgentLoop；不启动 Host、不调用真实模型。
 
+## agy 中断恢复
+
+[agy-interrupt-guard.mjs](<agy-interrupt-guard.mjs>) 在 Host 层挂载一次，使用 `config: {}`。当 `agy-gateway` 返回不可重试的 `generation_interrupted`（SSE 或 HTTP 409）且原因为 `interrupted` 或 `empty_thinking` 时，插件在重试前写入一条来源为 `agy-interrupt-guard` 的用户消息提示模型继续，并返回 `{ kind: 'retry' }`；未知原因和其他提供方交给下游处理。
+
+每个会话每轮最多重试 `maxPerTurn` 次（默认 `2`），达到上限后交回下游让错误透出；`session/disposed` 时清理计数。运行 `node --test tests/agy-interrupt-guard.test.mjs` 验证（设置 `DSH_CLI_PACKAGE` 时含真实 Loader + `llm-retry` 集成用例）。
+
 ## 工具调用纠错重试
 
 [tool-call-hint.mjs](<tool-call-hint.mjs>) 在 Host 层挂载一次，使用 `config: {}`。网关拒绝工具调用时，插件在重试前追加一条来源为 `tool-call-hint` 的英文用户消息。顶层工具不在 schema 中时，提示将 `run_code` 绑定写作 `tools.<name>(...)`；尝试调用禁用的原生工具时，提示只使用 schema 中列出的确切名称，并在错误文字提供工具名时指出该工具。被拒绝响应中的工具没有执行。
@@ -122,7 +128,7 @@ NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 - Klaude 两个网关的 `upstream_error` 改为 `SERVER`，按路由的重试策略重试。
 - `klaude-cl` 拒绝未开放工具的错误改为 `PI_AI_ERROR`。不改的话，内建分类器会把 `web_fetch` 里的 "fetch" 当成网络错误（`TRANSPORT`），`llm-retry` 会直接重发同一请求，[tool-call-hint](<tool-call-hint.mjs>) 就没有机会提示模型纠正工具名。
 - `agy-gateway` 的 `native_tool_blocked` 同样改为 `PI_AI_ERROR`，避免内建分类器因工具名含 `fetch` 或 `timeout` 而原样重发。追加提醒后再请求，才会给网关冷恢复时所需的新用户输入。
-- `agy-gateway` 的瞬时故障（兼容 SSE `<code>: <message>` 与 HTTP `agy-gateway API error (<status>): {...}` 两种格式）改写为可重试错误码：`relay_transport_error` → `TRANSPORT`，`empty_model_output` → `EMPTY_RESPONSE`，`history_seed_failed` → `SERVER`。
+- `agy-gateway` 的瞬时故障（兼容 SSE `<code>: <message>` 与 HTTP `agy-gateway API error (<status>): {...}` 两种格式）改写为可重试错误码：`relay_transport_error` → `TRANSPORT`，`history_seed_failed` → `SERVER`。
 - `agy-gateway` 的 HTTP 429 与 `upstream_rate_limited` 改为不重试的 `PI_AI_ERROR`（订阅限流规则：遇到 429 立即停止），不影响其他 provider 的 429 重试行为。
 
 运行 `node --test tests/error-code-rules.test.mjs tests/tool-call-hint.test.mjs` 验证。设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 package.json 路径后，测试还会用真实 Loader 确认 `llm-retry` 读到改写后的错误码，并用本地模拟网关确认工具名错误交给了 tool-call-hint。测试不启动 Host，也不调用真实模型。

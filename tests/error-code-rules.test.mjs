@@ -160,8 +160,6 @@ test('defaults rules classify agy-gateway SSE and HTTP failures without touching
     ['PI_AI_ERROR', 'relay_transport_error: Cloud Code relay streamGenerateContent failed during streaming_body (BrokenPipeError; elapsed_ms=12; bytes_relayed=0)', 'TRANSPORT'],
     ['RATE_LIMIT', 'relay_transport_error: Cloud Code relay streamGenerateContent failed during headers (TimeoutError; elapsed_ms=429; bytes_relayed=0)', 'TRANSPORT'],
     ['SERVER', 'agy-gateway API error (502): {"code":"relay_transport_error","message":"Cloud Code relay connect failed","status":502,"type":"gateway_error","retryable":true}', 'TRANSPORT'],
-    ['PI_AI_ERROR', 'empty_model_output: The model returned no visible output.', 'EMPTY_RESPONSE'],
-    ['SERVER', 'agy-gateway API error (502): {"code":"empty_model_output","message":"The model returned no visible output.","status":502,"type":"gateway_error","retryable":true}', 'EMPTY_RESPONSE'],
     ['PI_AI_ERROR', 'history_seed_failed: could not write and verify native session history', 'SERVER'],
     ['SERVER', 'agy-gateway API error (500): {"code":"history_seed_failed","message":"could not write and verify native session history","status":500,"type":"gateway_error","retryable":false}', 'SERVER'],
     // Both SSE and HTTP 429 forms on agy-gateway map to non-retryable PI_AI_ERROR.
@@ -299,14 +297,13 @@ test('installed Loader + llm-pi-ai + llm-retry retries transient agy-gateway err
     { attempts: 2, retries: ['RATE_LIMIT'], lastRole: 'assistant' },
   );
 
-  // 3. agy-gateway transient errors (SSE relay with elapsed_ms=429, HTTP 502 empty_model_output, SSE history_seed_failed) retry and recover.
+  // 3. agy-gateway transient errors (SSE relay with elapsed_ms=429, SSE history_seed_failed) retry and recover.
   assert.deepEqual(
     await runTurn('agy-gateway', [
       { sseError: { code: 'relay_transport_error', message: 'Cloud Code relay streamGenerateContent failed during streaming_body (BrokenPipeError; elapsed_ms=429; bytes_relayed=0)' } },
-      { httpStatus: 502, payload: { code: 'empty_model_output', message: 'The model returned no visible output.', status: 502, retryable: true } },
       {},
     ]),
-    { attempts: 3, retries: ['TRANSPORT', 'EMPTY_RESPONSE'], lastRole: 'assistant' },
+    { attempts: 2, retries: ['TRANSPORT'], lastRole: 'assistant' },
   );
   assert.deepEqual(
     await runTurn('agy-gateway', [
