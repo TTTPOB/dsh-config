@@ -40,6 +40,18 @@ localPlugins:
         - providers: [agy-gateway]
           match: "^native_tool_blocked: "
           code: PI_AI_ERROR
+        - providers: [agy-gateway]
+          match: '^(?:relay_transport_error:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"relay_transport_error")'
+          code: TRANSPORT
+        - providers: [agy-gateway]
+          match: '^(?:empty_model_output:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"empty_model_output")'
+          code: EMPTY_RESPONSE
+        - providers: [agy-gateway]
+          match: '^(?:history_seed_failed:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"history_seed_failed")'
+          code: SERVER
+        - providers: [agy-gateway]
+          match: '^(?:upstream_rate_limited:|429\b|agy-gateway API error \(429\):|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"upstream_rate_limited")'
+          code: PI_AI_ERROR
   - id: session-id-header
     module: session-id-header.mjs
     config:

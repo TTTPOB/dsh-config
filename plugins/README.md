@@ -115,13 +115,15 @@ NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 
 [error-code-rules.mjs](<error-code-rules.mjs>) 按错误消息改写模型请求失败时的错误码，`llm-retry` 再按改写后的错误码决定是否重试。它取代了 Pi 适配器 fork 里的 provider 字段 `errorCodeRules`，在 home 挂载一次，覆盖所有 preset。
 
-`config.rules` 中每条规则写 `providers`（精确的 provider ID 列表）、`match`（正则源码）和 `code`（新错误码）。同一请求按顺序取第一条命中的规则。只有分类器给出的 8 种错误码会被改写：`AUTH`、`QUOTA_EXCEEDED`、`RATE_LIMIT`、`INVALID_REQUEST`、`SERVER`、`TIMEOUT`、`TRANSPORT`、`PI_AI_ERROR`；新错误码也只能是这 8 种之一。上下文超限、空响应、流式循环等专用错误码和中止的请求保持原样。`config: { rules: [] }` 禁用插件。
+`config.rules` 中每条规则写 `providers`（精确的 provider ID 列表）、`match`（正则源码）和 `code`（新错误码）。同一请求按顺序取第一条命中的规则。只有分类器给出的 8 种错误码会被改写：`AUTH`、`QUOTA_EXCEEDED`、`RATE_LIMIT`、`INVALID_REQUEST`、`SERVER`、`TIMEOUT`、`TRANSPORT`、`PI_AI_ERROR`；新错误码支持上述 8 种及 `EMPTY_RESPONSE`。原本就是上下文超限、空响应、流式循环等专用错误码和中止的请求保持原样。`config: { rules: [] }` 禁用插件。
 
 [共享配置](<../shared/defaults.yaml>)中的规则：
 
 - Klaude 两个网关的 `upstream_error` 改为 `SERVER`，按路由的重试策略重试。
 - `klaude-cl` 拒绝未开放工具的错误改为 `PI_AI_ERROR`。不改的话，内建分类器会把 `web_fetch` 里的 "fetch" 当成网络错误（`TRANSPORT`），`llm-retry` 会直接重发同一请求，[tool-call-hint](<tool-call-hint.mjs>) 就没有机会提示模型纠正工具名。
 - `agy-gateway` 的 `native_tool_blocked` 同样改为 `PI_AI_ERROR`，避免内建分类器因工具名含 `fetch` 或 `timeout` 而原样重发。追加提醒后再请求，才会给网关冷恢复时所需的新用户输入。
+- `agy-gateway` 的瞬时故障（兼容 SSE `<code>: <message>` 与 HTTP `agy-gateway API error (<status>): {...}` 两种格式）改写为可重试错误码：`relay_transport_error` → `TRANSPORT`，`empty_model_output` → `EMPTY_RESPONSE`，`history_seed_failed` → `SERVER`。
+- `agy-gateway` 的 HTTP 429 与 `upstream_rate_limited` 改为不重试的 `PI_AI_ERROR`（订阅限流规则：遇到 429 立即停止），不影响其他 provider 的 429 重试行为。
 
 运行 `node --test tests/error-code-rules.test.mjs tests/tool-call-hint.test.mjs` 验证。设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 package.json 路径后，测试还会用真实 Loader 确认 `llm-retry` 读到改写后的错误码，并用本地模拟网关确认工具名错误交给了 tool-call-hint。测试不启动 Host，也不调用真实模型。
 

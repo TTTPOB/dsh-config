@@ -4,6 +4,8 @@ export const inject = ['llm'];
 const codes = new Set([
   'AUTH', 'QUOTA_EXCEEDED', 'RATE_LIMIT', 'INVALID_REQUEST', 'SERVER', 'TIMEOUT', 'TRANSPORT', 'PI_AI_ERROR',
 ]);
+// EMPTY_RESPONSE stays protected as an input code while remaining available as a rewrite target.
+const targetCodes = new Set([...codes, 'EMPTY_RESPONSE']);
 const hasOnly = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).every(key => keys.includes(key));
 const issue = (path, message) => ({ issues: [{ path, message }] });
@@ -26,7 +28,7 @@ export const Config = {
         if (!Array.isArray(providers) || !providers.length || providers.some(id => typeof id !== 'string' || !id.trim())) {
           return issue([...path, 'providers'], 'Expected a nonempty list of provider IDs');
         }
-        if (!codes.has(code)) return issue([...path, 'code'], 'Expected a supported failure code');
+        if (!targetCodes.has(code)) return issue([...path, 'code'], 'Expected a supported failure code');
         if (typeof match !== 'string') return issue([...path, 'match'], 'Expected a regex source string');
         let regex;
         try {
