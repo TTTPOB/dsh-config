@@ -6,7 +6,7 @@ export const inject = ['agents', 'sessions'];
 const TARGET_PROVIDER = 'agy-gateway';
 const MESSAGES = {
   interrupted: 'Your previous response stopped after the tool results above were returned. Those tool calls already ran and their results are above. Continue the task from those results; do not repeat the calls.',
-  empty_thinking: 'Your previous response contained only thinking, with no text and no tool call. Continue the task: reply with text or make the next tool call.',
+  empty_output: 'Your previous response contained no text and no tool call. Continue the task: reply with text or make the next tool call.',
 };
 
 const hasOnly = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value)

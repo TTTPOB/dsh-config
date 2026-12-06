@@ -105,7 +105,7 @@ NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 
 ## agy 中断恢复
 
-[agy-interrupt-guard.mjs](<agy-interrupt-guard.mjs>) 在 Host 层挂载一次，使用 `config: {}`。当 `agy-gateway` 返回不可重试的 `generation_interrupted`（SSE 或 HTTP 409）且原因为 `interrupted` 或 `empty_thinking` 时，插件在重试前写入一条来源为 `agy-interrupt-guard` 的用户消息提示模型继续，并返回 `{ kind: 'retry' }`；未知原因和其他提供方交给下游处理。
+[agy-interrupt-guard.mjs](<agy-interrupt-guard.mjs>) 在 Host 层挂载一次，使用 `config: {}`。当 `agy-gateway` 返回不可重试的 `generation_interrupted`（SSE 或 HTTP 409）且原因为 `interrupted` 或 `empty_output` 时，插件在重试前写入一条来源为 `agy-interrupt-guard` 的用户消息提示模型继续，并返回 `{ kind: 'retry' }`；未知原因和其他提供方交给下游处理。
 
 每个会话每轮最多重试 `maxPerTurn` 次（默认 `2`），达到上限后交回下游让错误透出；`session/disposed` 时清理计数。运行 `node --test tests/agy-interrupt-guard.test.mjs` 验证（设置 `DSH_CLI_PACKAGE` 时含真实 Loader + `llm-retry` 集成用例）。
 

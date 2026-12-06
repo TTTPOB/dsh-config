@@ -13,7 +13,7 @@ import { renderMachine, root, validatePatch } from '../scripts/lib.mjs';
 
 const EXPECTED_TEXTS = {
   interrupted: 'Your previous response stopped after the tool results above were returned. Those tool calls already ran and their results are above. Continue the task from those results; do not repeat the calls.',
-  empty_thinking: 'Your previous response contained only thinking, with no text and no tool call. Continue the task: reply with text or make the next tool call.',
+  empty_output: 'Your previous response contained no text and no tool call. Continue the task: reply with text or make the next tool call.',
 };
 
 function plugin(input = {}) {
@@ -52,7 +52,7 @@ test('handles agy-gateway SSE and HTTP generation_interrupted per turn, ignores 
     provider: 'agy-gateway',
     failure: {
       code: 'PI_AI_ERROR',
-      message: 'generation_interrupted: reason=empty_thinking; the model returned only thinking, with no text or tool call',
+      message: 'generation_interrupted: reason=empty_output; the model returned no text or tool call',
     },
     signal: new AbortController().signal,
     ...overrides,
@@ -64,9 +64,12 @@ test('handles agy-gateway SSE and HTTP generation_interrupted per turn, ignores 
   const aborted = new AbortController();
   aborted.abort();
   assert.equal(await attempt({ signal: aborted.signal }), nextSentinel);
-  // Unknown reason delegates.
+  // Unknown or retired reason delegates.
   assert.equal(await attempt({
     failure: { code: 'PI_AI_ERROR', message: 'generation_interrupted: reason=unknown_reason; something else' },
+  }), nextSentinel);
+  assert.equal(await attempt({
+    failure: { code: 'PI_AI_ERROR', message: 'generation_interrupted: reason=empty_thinking; the model returned only thinking, with no text or tool call' },
   }), nextSentinel);
   // Unrelated error delegates.
   assert.equal(await attempt({
@@ -77,13 +80,13 @@ test('handles agy-gateway SSE and HTTP generation_interrupted per turn, ignores 
   }), nextSentinel);
   assert.equal(appended.length, 0);
 
-  // First injection in turn 1 (SSE empty_thinking).
+  // First injection in turn 1 (SSE empty_output).
   assert.deepEqual(await attempt(), { kind: 'retry' });
   assert.equal(appended.length, 1);
   assert.equal(appended[0].event, 'user/message');
   assert.deepEqual(appended[0].options, { surfaceOp: 'append' });
   assert.equal(appended[0].data.source.kind, name);
-  assert.equal(appended[0].data.content[0].text, EXPECTED_TEXTS.empty_thinking);
+  assert.equal(appended[0].data.content[0].text, EXPECTED_TEXTS.empty_output);
 
   // Second injection in turn 1, even on a different step (HTTP 409 interrupted).
   assert.deepEqual(await attempt({
@@ -221,16 +224,16 @@ test('installed Loader + llm-pi-ai + llm-retry injects visible message once per 
     };
   };
 
-  // 1. agy-gateway SSE empty_thinking -> 1 injection, 2 provider calls, 0 llm-retry, 2nd request contains injected text.
+  // 1. agy-gateway SSE empty_output -> 1 injection, 2 provider calls, 0 llm-retry, 2nd request contains injected text.
   const sseResult = await runTurn('agy-gateway', [
-    { sseError: { code: 'generation_interrupted', message: 'reason=empty_thinking; the model returned only thinking, with no text or tool call' } },
+    { sseError: { code: 'generation_interrupted', message: 'reason=empty_output; the model returned no text or tool call' } },
     {},
   ]);
   assert.equal(sseResult.attempts, 2);
   assert.deepEqual(sseResult.llmRetries, []);
   assert.equal(sseResult.lastRole, 'assistant');
-  assert.deepEqual(sseResult.injected, [EXPECTED_TEXTS.empty_thinking]);
-  assert.ok(JSON.stringify(sseResult.sentBodies[1]).includes(EXPECTED_TEXTS.empty_thinking));
+  assert.deepEqual(sseResult.injected, [EXPECTED_TEXTS.empty_output]);
+  assert.ok(JSON.stringify(sseResult.sentBodies[1]).includes(EXPECTED_TEXTS.empty_output));
 
   // 2. agy-gateway HTTP 409 interrupted -> 1 injection, 2 provider calls, 0 llm-retry, 2nd request contains injected text.
   const httpResult = await runTurn('agy-gateway', [
@@ -246,13 +249,13 @@ test('installed Loader + llm-pi-ai + llm-retry injects visible message once per 
   // 3. Always-failing upstream stops after maxPerTurn (2) injections and surfaces error on attempt 3.
   const capResult = await runTurn('agy-gateway', [
     { httpStatus: 409, payload: { code: 'generation_interrupted', message: 'reason=interrupted; stopped', status: 409, type: 'gateway_error', retryable: false } },
-    { sseError: { code: 'generation_interrupted', message: 'reason=empty_thinking; thinking only' } },
+    { httpStatus: 409, payload: { code: 'generation_interrupted', message: 'reason=empty_output; the model returned no text or tool call', status: 409, type: 'gateway_error', retryable: false } },
     { httpStatus: 409, payload: { code: 'generation_interrupted', message: 'reason=interrupted; stopped again', status: 409, type: 'gateway_error', retryable: false } },
   ]);
   assert.equal(capResult.attempts, 3);
   assert.deepEqual(capResult.llmRetries, []);
   assert.equal(capResult.lastRole, 'user');
-  assert.deepEqual(capResult.injected, [EXPECTED_TEXTS.interrupted, EXPECTED_TEXTS.empty_thinking]);
+  assert.deepEqual(capResult.injected, [EXPECTED_TEXTS.interrupted, EXPECTED_TEXTS.empty_output]);
 
   // 4. Non-agy-gateway provider with the same error does not inject or retry.
   const otherHttp = await runTurn('klaude-openai', [
