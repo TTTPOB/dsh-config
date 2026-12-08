@@ -1,6 +1,6 @@
 # Word 原生工具
 
-[word.mjs](<word.mjs>) 提供读写 Word 文档、页面检查和 Zotero 原生引文工具，并从 helper 目录加载英文 word skill；公开模块不内嵌技能正文。模块由 [TypeScript 源码](<../plugins-src/word/src/index.ts>) 生成；修改与构建见[本地插件源码](<../plugins-src/README.md>)，不要直接编辑生成模块。
+[word.mjs](<word.mjs>) 提供读写 Word 文档、页面检查和 Zotero 原生引文工具，并内置英文 word skill。模块由 [TypeScript 源码](<../plugins-src/word/src/index.ts>) 和 [SKILL.md](<../plugins-src/word/SKILL.md>) 生成；修改与构建见[本地插件源码](<../plugins-src/README.md>)，不要直接编辑生成模块。
 
 使用前提：Windows 上运行 Office helper，并在目标文档中打开 Word Helper 加载项。
 
@@ -17,6 +17,7 @@
 | timeoutMs | 工具请求超时 |
 | autoHide | 每个任务窗格首次文档操作前自动隐藏；显式显示后保持显示 |
 | renderLongEdge | 页面 PNG 的最长边像素，1–16384 |
+| catalogCacheFile | 上次成功获取的 helper 目录的缓存文件，默认在 `$DSH_HOME/cache/dsh-office/` 下 |
 
 helper 的部署与接口见 ops 仓库的 Office Helper 文档。页面在 Windows 侧渲染，DSH 所在机器不需要安装 PDF 工具。
 
@@ -27,7 +28,7 @@ helper 的部署与接口见 ops 仓库的 Office Helper 文档。页面在 Wind
 3. 用 word_search_doc_text 定位，再用 word_read_doc_section 读取目标段落或章节。大文档优先按范围读取，避免一次枚举全文。
 4. 修改最小必要范围，读回文字与格式；排版变化用 word_render_page 查看。
 
-自有工具随插件注册；其余工具的参数来自 helper `/catalog` 提供的运行时 schema。目录尚未获取时只有自有工具可用，word skill 暂不列出；离线后保留上次成功获取的工具与 skill。已知目录工具的返回值类型由插件声明，helper 新增的工具返回通用 JSON。发现、重试与刷新配置见[源码说明](<../plugins-src/README.md#helper-目录与生命周期>)。
+自有工具随插件注册；其余工具的参数来自 helper `/catalog` 提供的运行时 schema。启动时先注册缓存中的目录工具，helper 离线时这些工具也从会话开始就存在；没有缓存且目录尚未获取时只有自有工具可用。离线后保留上次成功获取的工具。已知目录工具的返回值类型由插件声明，helper 新增的工具返回通用 JSON。发现、重试与刷新配置见[源码说明](<../plugins-src/README.md#helper-目录与生命周期>)。
 
 ## 文档工具
 

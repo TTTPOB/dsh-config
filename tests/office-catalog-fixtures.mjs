@@ -17,14 +17,14 @@ function canonical(value) {
 
 export function catalog(host, names = host === 'PowerPoint'
   ? ['list_slide_shapes', 'verify_slides']
-  : ['verify_doc', 'edit_doc_list', 'edit_doc_text'], skill) {
+  : ['verify_doc', 'edit_doc_list', 'edit_doc_text']) {
   const tools = names.map(clientName => ({
     clientName, description: 'Synthetic helper operation',
     inputSchema: { type: 'object', properties: { probe: { type: 'string' } } },
   }));
   return {
-    host, tools, ...(skill ? {skill} : {}),
-    revision: createHash('sha256').update(JSON.stringify(canonical({tools,...(skill ? {skill} : {})}))).digest('hex'),
+    host, tools,
+    revision: createHash('sha256').update(JSON.stringify(canonical({tools}))).digest('hex'),
     source: { bundleSha256: '0'.repeat(64) },
   };
 }

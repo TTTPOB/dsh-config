@@ -329,7 +329,6 @@ async function renderSlide(config, slide, options = {}) {
 function parseCatalog(value, host) {
 	const catalog = value;
 	if (!catalog || catalog.host !== host || !/^[a-f0-9]{64}$/.test(catalog.revision) || !/^[a-f0-9]{64}$/.test(catalog.source?.bundleSha256) || !Array.isArray(catalog.tools)) throw new Error(host + " helper returned an invalid catalog");
-	if (catalog.skill !== void 0 && (!catalog.skill || catalog.skill.name !== "word" || host !== "Word" || typeof catalog.skill.description !== "string" || typeof catalog.skill.content !== "string")) throw new Error(host + " helper returned an invalid catalog skill");
 	const names = /* @__PURE__ */ new Set();
 	for (const tool of catalog.tools) {
 		if (!tool || typeof tool.clientName !== "string" || !/^[A-Za-z0-9_-]+$/.test(tool.clientName) || names.has(tool.clientName) || typeof tool.description !== "string" || !tool.inputSchema || typeof tool.inputSchema !== "object" || Array.isArray(tool.inputSchema) || tool.inputSchema.type !== "object") throw new Error(host + " helper returned an invalid or duplicate catalog tool");
@@ -343,7 +342,6 @@ function startCatalog(ctx, host, policy, fetchCatalog, prepare) {
 	let timer;
 	let disposers = [];
 	let revision;
-	let current;
 	let retryMs = policy.catalogRetryInitialMs;
 	let pending;
 	const applyGeneration = (catalog) => {
@@ -365,7 +363,6 @@ function startCatalog(ctx, host, policy, fetchCatalog, prepare) {
 			throw error;
 		}
 		revision = catalog.revision;
-		current = catalog;
 		return true;
 	};
 	const writeCache = (catalog) => {
@@ -429,8 +426,7 @@ function startCatalog(ctx, host, policy, fetchCatalog, prepare) {
 	});
 	return {
 		ready: refresh(),
-		refresh,
-		current: () => current
+		refresh
 	};
 }
 //#endregion

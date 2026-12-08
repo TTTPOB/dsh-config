@@ -12,7 +12,6 @@ export interface Catalog {
   revision: string;
   source: { bundleSha256: string };
   tools: CatalogTool[];
-  skill?: { name: string; description: string; content: string };
 }
 export interface CatalogPolicy {
   catalogCacheFile?: string;
@@ -27,9 +26,6 @@ export function parseCatalog(value: unknown, host: Catalog['host']): Catalog {
   if (!catalog || catalog.host !== host || !/^[a-f0-9]{64}$/.test(catalog.revision)
     || !/^[a-f0-9]{64}$/.test(catalog.source?.bundleSha256) || !Array.isArray(catalog.tools))
     throw new Error(host + ' helper returned an invalid catalog');
-  if (catalog.skill !== undefined && (!catalog.skill || catalog.skill.name !== 'word' || host !== 'Word'
-    || typeof catalog.skill.description !== 'string' || typeof catalog.skill.content !== 'string'))
-    throw new Error(host + ' helper returned an invalid catalog skill');
   const names = new Set<string>();
   for (const tool of catalog.tools) {
     if (!tool || typeof tool.clientName !== 'string' || !/^[A-Za-z0-9_-]+$/.test(tool.clientName)
@@ -53,7 +49,6 @@ export function startCatalog(
   let timer: ReturnType<typeof setTimeout> | undefined;
   let disposers: Disposer[] = [];
   let revision: string | undefined;
-  let current: Catalog | undefined;
   let retryMs = policy.catalogRetryInitialMs;
   let pending: Promise<void> | undefined;
 
@@ -76,7 +71,6 @@ export function startCatalog(
       throw error;
     }
     revision = catalog.revision;
-    current = catalog;
     return true;
   };
   const writeCache = (catalog: Catalog) => {
@@ -139,5 +133,5 @@ export function startCatalog(
     disposers = [];
   });
   const ready = refresh();
-  return { ready, refresh, current: () => current };
+  return { ready, refresh };
 }

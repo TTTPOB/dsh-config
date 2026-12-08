@@ -1,4 +1,4 @@
-/** Rebuild offline without helper catalogs or Word skill files; never overwrite deployable modules. */
+/** Rebuild offline without helper catalogs; never overwrite deployable modules. */
 import { mkdtemp, readFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

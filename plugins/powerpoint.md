@@ -18,6 +18,7 @@
 | autoHide | 每个任务窗格首次文档操作前自动隐藏；显式显示后保持显示 |
 | renderBackend | officejs 从所选文稿渲染；com 使用活动文稿 |
 | renderWidth / renderHeight | 渲染尺寸；Office.js 按宽度保持比例，COM 使用两项尺寸 |
+| catalogCacheFile | 上次成功获取的 helper 目录的缓存文件，默认在 `$DSH_HOME/cache/dsh-office/` 下 |
 
 helper 的部署与接口见 ops 仓库的 Office Helper 文档。旧配置中的 backend、endpoint、targetUrl、powershell 均会报不再支持，需删除；COM 渲染也由 helper 完成，不需要本机 PowerShell。
 
@@ -28,7 +29,7 @@ helper 的部署与接口见 ops 仓库的 Office Helper 文档。旧配置中�
 3. 读取 powerpoint_deck_info 和所需页面信息。页与形状引用使用工具返回的当前值。渲染、插图、大纲和检查工具可用页 ID 或一基页码定位页面；OOXML 写回后页码不变、页 ID 改变，之后使用返回的新页 ID。
 4. 按需编辑；修改后读回，再用 powerpoint_render_slide 检查受影响页面。
 
-自有工具随插件注册，powerpoint_verify_slides 的参数也由插件定义；其余工具的参数来自 helper `/catalog` 提供的运行时 schema。插件定义的参数会拒绝未声明的参数名。目录尚未获取时只有自有工具可用；离线后保留上次成功获取的工具。已知目录工具的返回值类型由插件声明，helper 新增的工具返回通用 JSON。发现、重试与刷新配置见[源码说明](<../plugins-src/README.md#helper-目录与生命周期>)。
+自有工具随插件注册，powerpoint_verify_slides 的参数也由插件定义；其余工具的参数来自 helper `/catalog` 提供的运行时 schema。插件定义的参数会拒绝未声明的参数名。启动时先注册缓存中的目录工具，helper 离线时这些工具也从会话开始就存在；没有缓存且目录尚未获取时只有自有工具可用。离线后保留上次成功获取的工具。已知目录工具的返回值类型由插件声明，helper 新增的工具返回通用 JSON。发现、重试与刷新配置见[源码说明](<../plugins-src/README.md#helper-目录与生命周期>)。
 
 ## 文稿与页面工具
 

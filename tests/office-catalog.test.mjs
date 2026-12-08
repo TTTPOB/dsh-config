@@ -174,28 +174,13 @@ for (const [host, plugin, outputs, generic] of [
     finish(new Response(JSON.stringify(catalog(host,['late']))));await settled();assert.equal(f.tools.size,0);
   });
 }
-test('Word skill provider follows committed catalog generations, including missing skills and failed refreshes',async t=>{
-  t.mock.timers.enable({apis:['setTimeout']});
-  let response=catalog('Word',[]), fail=false;
-  t.mock.method(globalThis,'fetch',async()=>{
-    if(fail)throw new Error('helper not connected');
-    return new Response(JSON.stringify(response));
-  });
-  const config=Word.Config['~standard'].validate({catalogRefreshMs:100,catalogRetryInitialMs:5}).value;
-  const f=registry(t,Word,config), provider=f.providers.get(Word.name);
-  assert.deepEqual(await provider.list(),[]);await settled();
-  assert.deepEqual(await provider.list(),[]);await assert.rejects(provider.get(),/no skill/);
-  const skill={name:'word',description:'Synthetic editing help',content:'# Synthetic skill\nUse the test document.'};
-  response=catalog('Word',[],skill);t.mock.timers.tick(100);await settled();
-  const listed=await provider.list(), full=await provider.get();
-  assert.equal(listed.length,1);assert.equal(listed[0].name,skill.name);assert.equal(listed[0].description,skill.description);
-  assert.deepEqual({name:full.name,description:full.description,content:full.content},skill);
-  const updated={...skill,content:'# Updated synthetic help'};
-  response=catalog('Word',[],updated);fail=true;t.mock.timers.tick(100);await settled();
-  assert.equal((await provider.get()).content,skill.content);
-  fail=false;t.mock.timers.tick(5);await settled();assert.equal((await provider.get()).content,updated.content);
-  response=catalog('Word',[]);t.mock.timers.tick(100);await settled();
-  assert.deepEqual(await provider.list(),[]);await assert.rejects(provider.get(),/no skill/);
+test('Word skill is available while the helper is offline',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>{throw new Error('helper not connected');});
+  const f=registry(t,Word,Word.Config['~standard'].validate({}).value), provider=f.providers.get(Word.name);
+  await settled();
+  const [listed]=await provider.list(), full=await provider.get();
+  assert.equal(full.name,listed.name);
+  assert.match(full.content,/word_edit_doc_text/);
 });
 
 function tempCache(t, name = 'catalog.json') {
@@ -219,11 +204,10 @@ test('catalog cache present + helper offline registers tools immediately', async
   assert.ok(f.tools.has('powerpoint_cached_tool'));
 });
 
-test('successful fetch writes cache without skill and revision change rewrites cache', async t => {
+test('successful fetch writes cache and revision change rewrites cache', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const cacheFile = tempCache(t);
-  const skill = { name: 'word', description: 'Synthetic', content: '# Help' };
-  let response = catalog('Word', ['first_tool'], skill);
+  let response = catalog('Word', ['first_tool']);
   t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(response)));
   const cfg = Word.Config['~standard'].validate({
     catalogCacheFile: cacheFile, autoHide: false, catalogRefreshMs: 100, catalogRetryInitialMs: 5, catalogRetryMaxMs: 20,
@@ -233,9 +217,8 @@ test('successful fetch writes cache without skill and revision change rewrites c
   assert.ok(f.tools.has('word_first_tool'));
   const written1 = JSON.parse(readFileSync(cacheFile, 'utf8'));
   assert.equal(written1.revision, response.revision);
-  assert.equal('skill' in written1, false);
 
-  response = catalog('Word', ['second_tool'], skill);
+  response = catalog('Word', ['second_tool']);
   t.mock.timers.tick(100);
   await settled();
   assert.ok(f.tools.has('word_second_tool'));

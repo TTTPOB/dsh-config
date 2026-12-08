@@ -12,10 +12,11 @@ import { registerFigureTools } from './figures.ts';
 import { name, type Config } from './config.ts';
 import type { Tool, AddTool, Args, Context, Execution, ObjectSchema, Render, Schema } from '../../shared/types.ts';
 import type { PaneList } from './transport.ts';
+import skillContent from '../SKILL.md?raw';
 
 export const inject = ['tools', 'skills', 'attachments'];
 
-/** Register static tools and a catalog-backed skill provider; serialize document operations. */
+/** Register static tools, catalog tools and the embedded skill; serialize document operations. */
 export function apply(ctx: Context, config: Config) {
   let tail: Promise<unknown> = Promise.resolve();
   const selections = new Map<string | null, string>();
@@ -123,7 +124,7 @@ export function apply(ctx: Context, config: Config) {
     'execute_office_js', 'list_documents', 'select_document', 'pane_visibility', 'insert_image', 'render_page', 'insert_figure', 'insert_cross_reference', 'list_figures',
     'zotero_insert_citation', 'zotero_insert_bibliography', 'zotero_refresh', 'zotero_inspect', 'zotero_set_style',
   ]);
-  const catalog = startCatalog(ctx, 'Word', config,
+  startCatalog(ctx, 'Word', config,
     signal => requestHelper(config, '/catalog', undefined, signal),
     tools => catalogDefinitions(tools.filter(tool => tool.clientName !== 'execute_office_js')).map(tool => {
       if (staticNames.has(tool.clientName)) throw new Error('Word catalog conflicts with a DSH-owned tool: ' + tool.clientName);
@@ -167,22 +168,15 @@ export function apply(ctx: Context, config: Config) {
   registerImageTools(add, ctx, config, hideOnce, targetBody, evaluateNow);
   registerFigureTools(add, evaluateNow);
   const summary = {
+    name: 'word',
+    description: 'Read, edit, and inspect the current Word document with native word_* tools, including paragraphs, lists, tracked edits, captions, citations, and rendered page review.',
     provider: name,
     source: 'bundled',
     invocation: { modelInvocable: true, userInvocable: true },
   };
-  ctx.effect(() =>
-    ctx.skills.registerProvider(() => ({
-      name,
-      list: async () => {
-        const skill = catalog.current()?.skill;
-        return skill ? [{ ...summary, name: skill.name, description: skill.description, rank: 600, locator: 'catalog' }] : [];
-      },
-      get: async () => {
-        const skill = catalog.current()?.skill;
-        if (!skill) throw new Error('Word skill unavailable: helper catalog has no skill');
-        return { ...summary, ...skill };
-      },
-    })),
-  );
+  ctx.effect(() => ctx.skills.registerProvider(() => ({
+    name,
+    list: async () => [{ ...summary, rank: 600, locator: 'embedded' }],
+    get: async () => ({ ...summary, content: skillContent }),
+  })));
 }
