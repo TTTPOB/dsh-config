@@ -177,17 +177,17 @@ node scripts/dsh-config.mjs doctor --machine workstation
 
 `update --offline` 预览使用机器 installation 参数或迁移快照，报告 `input: offline`；与 render/check 一样，不发现本机部署位置、不读取本机安装。可在工作机离线预览 server 参数。默认 update 预览使用执行机器的路径默认／覆盖和实际 manifest，报告 `input: live`；apply 始终使用 live 输入，与默认预览一致；`--offline` 不可与 `--apply` 组合。两个预览均只读且不运行 doctor 或安装器。部署目标尚未准备时，live 诊断会指出缺失字段／profile，离线预览仍可使用。
 
-Update 默认只展开变化的受管依赖与阻塞，显示旧来源 → 新来源；不变项及非受管保留项只计数。Live 预览还列出变化的安装声明文件、配置 patch 的新增／移除／修改行 ID 和用户全局指令的文本差异；不会打印 patch 中可能含凭据的配置值。Live 依赖变化按目标与当前安装的 manifest 比较，实际解析版本与入口由 doctor 检查；offline 仅与输入声明／快照比较，不检查本机配置。
+Update 默认只展开变化的受管依赖与阻塞，显示旧来源 → 新来源（GitHub Release URL 默认缩短为 `OWNER/REPO@TAG/ASSET`）；不变项及非受管保留项只计数。Live 预览还列出变化的安装声明文件、配置 patch 的新增／移除／修改行 ID 和用户全局指令的文本差异；不会打印 patch 中可能含凭据的配置值。Live 依赖变化按目标与当前安装的 manifest 比较，实际解析版本与入口由 doctor 检查；offline 仅与输入声明／快照比较，不检查本机配置。
 
 若机器有 `installation` 块，live 报告会单独列出非受管键的三类不符：仅声明未安装、取值不同、已安装但未声明。仅声明的键不会进入目标，取值不同的键保留实际安装值。可按提示更新 `machine.yaml`；这些提示不计入依赖变化，也不触发安装。
 
-Doctor 默认显示问题、已检查数量与下一步，通过项不逐项展开。输出格式与详细程度独立控制：
+Doctor 默认首行显示结果与已检查数量，只展开问题与下一步，通过项不逐项显示。输出格式与详细程度独立控制：
 
 | 参数 | 输出 |
 |---|---|
-| 默认 | 人类可读摘要 |
-| `--json` | 同一摘要的 JSON |
-| `--verbose` | 人类可读完整明细，包括不变依赖／成功解析项 |
+| 默认 | 精简人类可读摘要（GitHub Release 缩短为 `OWNER/REPO@TAG/ASSET`） |
+| `--json` | 未缩短的摘要 JSON |
+| `--verbose` | 完整人类可读明细，包括完整 URL 与不变／通过项 |
 | `--json --verbose` | 完整明细的 JSON |
 
 两项参数均用于 doctor 和 update。脚本如需遍历全部依赖，应使用 `--json --verbose`。
