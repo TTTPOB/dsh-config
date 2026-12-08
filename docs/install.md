@@ -221,11 +221,11 @@ dsh plugin --profile web allow-version PACKAGE@VERSION \
 node scripts/dsh-config.mjs update --machine workstation --apply
 ```
 
-入口合并受管安装目标，通过 pnpm 安装并核对解析／兼容结果，再应用配置；清单的 `runtimeVersion` 选择精确 CLI 版本，live 预览报告已装／目标版本，即使 manifests 未变化，CLI 版本不同也会重装。未声明 `runtimeVersion` 的调用仍保留已安装 CLI 版本；不启停 Host。同一目标重复 apply 会收敛到同一状态；目标声明、配置与实际解析已一致时，报告无需更新，不重复备份、安装或改写文件。
+入口合并受管安装目标，通过 pnpm 安装并核对解析／兼容结果，再应用配置；清单的 `runtimeVersion` 选择精确 CLI 版本，live 预览报告已装／目标版本，即使 manifests 未变化，CLI 版本不同也会重装。只有 profile 依赖变化或只有 profile 包有安装问题时，apply 只重装 profile，不跑全局安装；CLI 版本、全局 workspace 或全局包有变化时先装全局，再装各 profile。未声明 `runtimeVersion` 的调用仍保留已安装 CLI 版本；不启停 Host。同一目标重复 apply 会收敛到同一状态；目标声明、配置与实际解析已一致时，报告无需更新，不重复备份、安装或改写文件。
 
 需要变更时先保留本次文件备份。安装后若只剩清单已记录的精确兼容拒绝，一次 apply 会写入所需豁免并重新检查，无需维护脚本逐项执行 allow-version 或第二次 apply。未知组合或安装／入口问题仍保留已安装状态和备份，不应用配置。安装／入口问题会阻止自动兼容授权；终端显示具体阻塞项，完整报告保存在备份的 `doctor.json`，按报告的具体原因处理。通过后仍是“已安装，待原 Host 启动验收”。
 
-Apply 在 stderr 即时报告 pre-install doctor、global install、profile install、post-install doctor 与精确豁免后的 doctor。安装器 stdout/stderr 直接写入私有 `generated/global-install.log` 和 `generated/profile-install.log`，运行期间即可查看，不等命令结束。每个安装步骤沿用 600 秒上限，超时强制结束直接子进程。外部维护流程应为整次 apply 设明确边界，超时结束其独立进程组，并在 finally 恢复目标服务；不要用同步缓冲的外层调用让日志和恢复一直等待。恢复服务不等于回滚安装，失败的备份继续保留。
+Apply 在 stderr 即时报告 pre-install doctor、global install（需要时）、profile install、post-install doctor 与精确豁免后的 doctor。安装器 stdout/stderr 直接写入私有 `generated/global-install.log` 和 `generated/profile-install.log`，运行期间即可查看，不等命令结束。每个安装步骤沿用 600 秒上限，超时强制结束直接子进程。外部维护流程应为整次 apply 设明确边界，超时结束其独立进程组，并在 finally 恢复目标服务；不要用同步缓冲的外层调用让日志和恢复一直等待。恢复服务不等于回滚安装，失败的备份继续保留。
 
 由用户按原方式启动原 Host，核对最终组合及受影响功能。`--dump-config` 可能展开凭据，应私下检查，避免把完整输出发布到日志或对话。UI 包更新还需核对原 Host 发布的 graph、实际服务脚本和认证页面加载，再在目标浏览器／手机验收。另起测试服务器、磁盘版本或最新 manifest 都不能证明日用页面已应用新版。
 
