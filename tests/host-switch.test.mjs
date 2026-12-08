@@ -30,16 +30,22 @@ function fixture(t, mode = 'success', env = {}) {
    wait
  }
  if [[ $2 == update ]]; then
+   printf '%s\n' "$@" > "$FIXTURE/update-argv"
    if [[ $MODE == gated ]]; then
      echo '[apply] progress before completion' >&2
      while [[ ! -e $FIXTURE/release ]]; do sleep 0.02; done
    fi
    case "$MODE" in
      no-backup) echo 'preflight failed' >&2; exit 3 ;;
-     retained) echo "error; backup retained: $FIXTURE/backup with spaces. Installation may have changed; Host was not started or stopped." >&2; exit 4 ;;
+     retained)
+       echo "[apply] backup ready: $FIXTURE/backup with spaces" >&2
+       echo "error; backup retained: $FIXTURE/backup with spaces. Installation may have changed; Host was not started or stopped." >&2
+       exit 4 ;;
      apply-timeout|apply-orphan-timeout) echo "[apply] backup ready: $FIXTURE/backup with spaces" >&2; hang ;;
      rollback-timeout|rollback-fail|start-fail) echo "[apply] backup ready: $FIXTURE/backup with spaces" >&2; exit 4 ;;
-     *) printf '{\n  "backup": "%s/backup with spaces"\n}\n' "$FIXTURE" ;;
+     *)
+       echo "[apply] backup ready: $FIXTURE/backup with spaces" >&2
+       echo "更新已完成 · live" ;;
    esac
  else
    printf '%s\n' "$@" > "$FIXTURE/rollback-argv"
@@ -70,11 +76,12 @@ function fixture(t, mode = 'success', env = {}) {
 }
 
 for (const mode of ['success', 'gated']) {
-  test(mode + ': streams apply output and starts the Host', async t => {
+  test(mode + ': streams apply output without --json and starts the Host', async t => {
     const f = fixture(t, mode);
     const result = await f.result;
     assert.equal(result.code, 0, result.stderr);
-    assert.match(result.stderr, /"backup"/);
+    assert.match(result.stderr, /\[apply\] backup ready:/);
+    assert.doesNotMatch(readFileSync(join(f.dir, 'update-argv'), 'utf8'), /^--json$/m);
     assert.deepEqual(f.events(), ['--user stop dsh-web.service', 'update', '--user start dsh-web.service', '--user is-active --quiet dsh-web.service']);
   });
 }

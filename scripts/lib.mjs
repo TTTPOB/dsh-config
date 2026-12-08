@@ -515,12 +515,17 @@ export function parseCommandArguments(args) {
   args = [...args];
   const command = args.shift();
   const usage = 'Usage: dsh-config <render|check|doctor|test|update|rollback> --machine <name> [--apply|--offline] [--json] [--verbose] [--tarball package=/absolute/file.tgz] [--backup /absolute/backup-dir]';
-  if (!['render', 'check', 'doctor', 'test', 'update', 'rollback'].includes(command)) throw new Error(usage);
+  const fail = reason => { throw new Error(`${reason}\n${usage}`); };
+  if (!command) fail('Missing command');
+  if (!['render', 'check', 'doctor', 'test', 'update', 'rollback'].includes(command)) fail(`Unknown command: ${command}`);
   const selector = args.shift();
   const machineArgument = selector === '--machine' ? args.shift() : selector;
-  if (selector === '--machine' && !/^[a-zA-Z0-9_-]+$/.test(machineArgument ?? '')) throw new Error(usage);
-  // File-path selectors are supported alongside named private machines.
-  if (!machineArgument || machineArgument.startsWith('-')) throw new Error(usage);
+  if (selector === '--machine') {
+    if (!machineArgument || machineArgument.startsWith('-')) fail('Missing machine name after --machine');
+    if (!/^[a-zA-Z0-9_-]+$/.test(machineArgument)) fail(`Invalid machine name: ${machineArgument}`);
+  } else if (!machineArgument || machineArgument.startsWith('-')) {
+    fail('Missing machine name or path');
+  }
   const options = {};
   while (args.length) {
     const flag = args.shift();
@@ -528,13 +533,23 @@ export function parseCommandArguments(args) {
     else if (flag === '--offline' && command === 'update') options.offline = true;
     else if (flag === '--json' && ['doctor', 'update'].includes(command)) options.json = true;
     else if (flag === '--verbose' && ['doctor', 'update'].includes(command)) options.verbose = true;
-    else if (flag === '--tarball' && command === 'test') (options.tarballs ??= []).push(args.shift());
-    else if (flag === '--backup' && command === 'rollback') options.backup = args.shift();
-    else throw new Error(usage);
+    else if (flag === '--tarball' && command === 'test') {
+      const value = args.shift();
+      if (!value || value.startsWith('-')) fail('Missing value for --tarball');
+      (options.tarballs ??= []).push(value);
+    } else if (flag === '--backup' && command === 'rollback') {
+      const value = args.shift();
+      if (!value || value.startsWith('-')) fail('Missing value for --backup');
+      options.backup = value;
+    } else if (flag.startsWith('-')) {
+      fail(`Unsupported option ${flag} for ${command}`);
+    } else {
+      fail(`Unexpected argument ${flag} for ${command}`);
+    }
   }
   if (options.apply && options.offline) throw new Error('--offline cannot be combined with --apply');
-  if (command === 'rollback' && !isAbsolute(options.backup ?? '')) throw new Error(usage);
-  if (machineArgument.includes('..') && !isAbsolute(machineArgument)) throw new Error(usage);
+  if (command === 'rollback' && !isAbsolute(options.backup ?? '')) fail('rollback requires an absolute --backup path');
+  if (machineArgument.includes('..') && !isAbsolute(machineArgument)) fail('Relative machine path cannot contain ".."');
   return { command, machineArgument, ...options };
 }
 

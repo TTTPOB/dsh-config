@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Maintenance switch for one machine: stop the Host, apply, start it again and roll back when it
-# does not answer HTTP within the timeout. Run it through systemd-run (docs/install.md) so that
-# stopping the Host cannot also stop this script.
+# does not answer HTTP within the timeout. Run through systemd-run (docs/install.md) when invoked
+# from inside the Host process tree (e.g. a local agent) so stopping the Host cannot stop this
+# script; remote runs over SSH can invoke it directly.
 set -uo pipefail
 machine=${1:?usage: host-switch.sh <machine>}
 service=${DSH_SERVICE:-dsh-web.service}
@@ -49,12 +50,9 @@ echo "[switch] stop $service"
 systemctl --user stop "$service" || { echo "[switch] cannot stop $service; nothing changed"; exit 1; }
 echo "[switch] apply $machine"
 # Stream both channels to stderr while retaining backup information, even on timeout.
-run_bounded "$apply_timeout" node scripts/dsh-config.mjs update --machine "$machine" --apply --json 2>&1 | tee "$output" >&2
+run_bounded "$apply_timeout" node scripts/dsh-config.mjs update --machine "$machine" --apply 2>&1 | tee "$output" >&2
 status=${PIPESTATUS[0]}
 backup=$(sed -n 's/^\[apply\] backup ready: //p' "$output" | head -1)
-if [[ -z $backup ]]; then
-  backup=$(sed -nE 's/.*"backup": "(.*)"[,]?$/\1/p; s/.*backup retained: (.*)\. Installation may have changed.*/\1/p' "$output" | head -1)
-fi
 
 if ((status == 0)) && start_healthy; then
   echo "[switch] done: $service answers at $url"

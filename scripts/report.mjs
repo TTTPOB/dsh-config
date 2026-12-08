@@ -46,7 +46,15 @@ export function summarizeAgentsMd({ path, source, kind, contents }, { withDiff =
 }
 
 const scopeOf = row => row.profile ?? 'global';
-const sourceOf = source => source ?? '(未声明)';
+const releaseAssetUrl = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/;
+const formatSource = (source, verbose = false) => {
+  if (source === undefined || source === null) return '(未声明)';
+  if (!verbose && typeof source === 'string') {
+    const match = releaseAssetUrl.exec(source);
+    if (match) return `${match[1]}/${match[2]}@${match[3]}/${match[4]}`;
+  }
+  return source;
+};
 
 export function selectReport(report, verbose = false) {
   if (report.entries) {
@@ -78,8 +86,25 @@ export function formatUpdate(report, verbose = false) {
   for (const row of changed) {
     const removal = row.status === 'retired-override' ? '(移除旧 override)' : row.status === 'retired-dependency' ? '(移除旧 profile 依赖)' : undefined;
     lines.push(`~ [${scopeOf(row)}] ${row.name} → ${removal ?? row.version}`);
-    for (const old of row.currentSources ?? []) lines.push(`  原 ${old.selector}: ${sourceOf(old.source)}`);
-    lines.push(`  新: ${row.target}`);
+    const groupedOld = new Map();
+    for (const old of row.currentSources ?? []) {
+      const key = old.source ?? null;
+      if (!groupedOld.has(key)) groupedOld.set(key, []);
+      groupedOld.get(key).push(old.selector);
+    }
+    const targetText = formatSource(row.target, verbose);
+    if (groupedOld.size === 1) {
+      const [[source, selectors]] = groupedOld.entries();
+      const selectorNote = selectors.every(selector => selector === row.name) ? '' : `[${selectors.join(', ')}] `;
+      lines.push(`  ${selectorNote}${formatSource(source, verbose)} → ${targetText}`);
+    } else if (groupedOld.size > 1) {
+      for (const [source, selectors] of groupedOld) {
+        lines.push(`  原 ${selectors.join(', ')}: ${formatSource(source, verbose)}`);
+      }
+      lines.push(`  新: ${targetText}`);
+    } else if (!removal) {
+      lines.push(`  新: ${targetText}`);
+    }
   }
   for (const file of files.filter(row => row.changed)) {
     lines.push(`~ ${file.kind === 'configuration' ? '配置' : file.kind === 'local-plugin' ? '本地插件' : '安装声明'}: ${file.path}`);
@@ -96,8 +121,7 @@ export function formatUpdate(report, verbose = false) {
   for (const file of files.filter(row => row.planned)) {
     lines.push('计划' + (file.kind === 'configuration' ? '配置' : '本地插件') + ': ' + file.source + ' → ' + file.path);
   }
-  if (report.input === 'offline') lines.push('离线计划：与声明／快照比较，未检查本机安装与配置。');
-  else lines.push('依赖变化按目标与本机当前安装的声明比较；实际安装版本和入口由 doctor 验收。');
+  if (report.input === 'offline') lines.push('离线预览：仅对比声明／快照，未检查本机。');
   if (report.declarationDrift?.length) {
     lines.push('machine.yaml 与实际安装不符（不影响本次安装）');
     const descriptions = {
@@ -115,16 +139,18 @@ export function formatUpdate(report, verbose = false) {
     for (const row of report.entries.filter(row => !row.changed && !row.status.startsWith('blocked'))) lines.push(`= [${scopeOf(row)}] ${row.name}: ${row.target ?? row.status}`);
     for (const file of files.filter(row => row.changed === false)) lines.push(`= 文件不变: ${file.path}`);
   }
-  lines.push('更多明细：--verbose；JSON 格式：--json');
   return lines.join('\n');
 }
 
 export function formatDoctor(report, verbose = false) {
-  const lines = [`Doctor：${report.blocked ? `${report.blocked} 项问题` : '检查通过'} · runtime ${report.runtimeVersion}`];
-  if (report.checked !== undefined) lines.push(`已检查 ${report.checked} 个包／profile 组合；通过项不逐项显示。`);
+  const checkedNote = report.checked !== undefined
+    ? (report.blocked ? `（共检查 ${report.checked} 项）` : `（${report.checked} 项）`)
+    : '';
+  const summary = report.blocked ? `${report.blocked} 项问题${checkedNote}` : `检查通过${checkedNote}`;
+  const lines = [`Doctor：${summary} · runtime ${report.runtimeVersion}`];
   for (const issue of report.issues) {
     lines.push(`! [${scopeOf(issue)}] ${issue.name ?? 'profile'}: ${issue.status}`);
-    if (issue.actual !== undefined || issue.expected !== undefined) lines.push(`  当前: ${sourceOf(issue.actual)} → 目标: ${sourceOf(issue.expected)}`);
+    if (issue.actual !== undefined || issue.expected !== undefined) lines.push(`  当前: ${formatSource(issue.actual, verbose)} → 目标: ${formatSource(issue.expected, verbose)}`);
     if (issue.entry) lines.push(`  解析入口: ${issue.entry}`);
     if (issue.manifestPath) lines.push(`  包声明: ${issue.manifestPath}`);
     if (issue.reason) lines.push(`  原因: ${issue.reason}`);
@@ -142,6 +168,6 @@ export function formatDoctor(report, verbose = false) {
       if (check.entry) lines.push(`  入口: ${check.entry}`);
     }
   }
-  lines.push(report.next, '更多明细：--verbose；JSON 格式：--json');
+  if (report.next) lines.push(report.next);
   return lines.join('\n');
 }
