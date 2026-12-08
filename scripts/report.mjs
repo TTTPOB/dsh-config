@@ -46,14 +46,24 @@ export function summarizeAgentsMd({ path, source, kind, contents }, { withDiff =
 }
 
 const scopeOf = row => row.profile ?? 'global';
-const releaseAssetUrl = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/;
+const releaseAssetPath = /^\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([^/]+)$/;
 const formatSource = (source, verbose = false) => {
   if (source === undefined || source === null) return '(未声明)';
   if (!verbose && typeof source === 'string') {
-    const match = releaseAssetUrl.exec(source);
-    if (match) return `${match[1]}/${match[2]}@${match[3]}/${match[4]}`;
+    const parsed = URL.parse(source);
+    if (parsed?.protocol === 'https:' && parsed.hostname === 'github.com' && !parsed.username && !parsed.password && !parsed.port) {
+      const match = releaseAssetPath.exec(parsed.pathname);
+      if (match) return `${match[1]}/${match[2]}@${match[3]}/${match[4]}${parsed.search}${parsed.hash}`;
+    }
   }
   return source;
+};
+const formatDoctorActual = (actual, verbose = false) => {
+  if (typeof actual !== 'string') return formatSource(actual, verbose);
+  return actual.split(', ').map(part => {
+    const eq = part.indexOf('=');
+    return eq > 0 ? `${part.slice(0, eq)}=${formatSource(part.slice(eq + 1), verbose)}` : formatSource(part, verbose);
+  }).join(', ');
 };
 
 export function selectReport(report, verbose = false) {
@@ -150,7 +160,7 @@ export function formatDoctor(report, verbose = false) {
   const lines = [`Doctor：${summary} · runtime ${report.runtimeVersion}`];
   for (const issue of report.issues) {
     lines.push(`! [${scopeOf(issue)}] ${issue.name ?? 'profile'}: ${issue.status}`);
-    if (issue.actual !== undefined || issue.expected !== undefined) lines.push(`  当前: ${formatSource(issue.actual, verbose)} → 目标: ${formatSource(issue.expected, verbose)}`);
+    if (issue.actual !== undefined || issue.expected !== undefined) lines.push(`  当前: ${formatDoctorActual(issue.actual, verbose)} → 目标: ${formatSource(issue.expected, verbose)}`);
     if (issue.entry) lines.push(`  解析入口: ${issue.entry}`);
     if (issue.manifestPath) lines.push(`  包声明: ${issue.manifestPath}`);
     if (issue.reason) lines.push(`  原因: ${issue.reason}`);
@@ -168,6 +178,6 @@ export function formatDoctor(report, verbose = false) {
       if (check.entry) lines.push(`  入口: ${check.entry}`);
     }
   }
-  if (report.next) lines.push(report.next);
+  lines.push(report.next);
   return lines.join('\n');
 }

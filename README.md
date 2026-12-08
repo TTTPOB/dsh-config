@@ -22,7 +22,7 @@ node scripts/dsh-config.mjs update --machine workstation
 
 服务器使用自己的 `--machine server`，NAS 使用 `--machine nas`。机器名只选择 `private/machines/<name>/machine.yaml`，不连接远程机器。也可以直接传参数文件路径。生成结果位于 `generated/<name>/`，保留为私有文件。
 
-- [正式安装与更新](docs/install.md)：机器参数、目标来源、doctor、显式 apply、精确豁免和维护切换。Doctor/update 默认输出精简摘要与短 Release 引用，`--verbose` 展开完整 URL 与不变项，`--json` 输出完整 JSON。
+- [正式安装与更新](docs/install.md)：机器参数、目标来源、doctor、显式 apply、精确豁免和维护切换。Doctor/update 默认输出精简摘要与短 Release 引用，`--verbose` 展开完整 URL 与不变项，`--json` 输出摘要 JSON（完整明细加 `--verbose`）。
 - [隔离成品测试](docs/testing.md)：源码聚焦验证、本地 tarball 测试副本及已有 smoke。
 - [上游升级手册](<docs/upstream-upgrade.md>)：基线盘点、fork 文件、验证与 Actions 发布顺序、授权边界和已知阻塞。
 - [0.2.2-rc.5 组合验收](<docs/upgrade-0.2.2-rc.5.md>)：升级步骤与组合验收状态；旧记录从 Git 历史查阅。

@@ -547,7 +547,7 @@ export function parseCommandArguments(args) {
       fail(`Unexpected argument ${flag} for ${command}`);
     }
   }
-  if (options.apply && options.offline) throw new Error('--offline cannot be combined with --apply');
+  if (options.apply && options.offline) fail('--offline cannot be combined with --apply');
   if (command === 'rollback' && !isAbsolute(options.backup ?? '')) fail('rollback requires an absolute --backup path');
   if (machineArgument.includes('..') && !isAbsolute(machineArgument)) fail('Relative machine path cannot contain ".."');
   return { command, machineArgument, ...options };

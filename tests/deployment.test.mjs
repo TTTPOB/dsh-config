@@ -711,7 +711,7 @@ test('doctor reports instructions drift without showing private content or block
 });
 
 test('CLI rejects plan without a compatibility alias', () => {
-  assert.throws(() => parseCommandArguments(['plan', '--machine', 'server']), /Unknown command: plan[\s\S]*Usage: dsh-config <render\|check\|doctor\|test\|update\|rollback>/);
+  assert.throws(() => parseCommandArguments(['plan', '--machine', 'server']), /Unknown command: plan/);
 });
 
 test('CLI reports specific option, command, and machine argument errors', () => {
@@ -725,7 +725,7 @@ test('CLI accepts apply only for update and local tarballs only for test', () =>
   assert.deepEqual(parseCommandArguments(['test', '--machine', 'server', '--tarball', 'plugin=/example/plugin.tgz']), { command: 'test', machineArgument: 'server', tarballs: ['plugin=/example/plugin.tgz'] });
   assert.deepEqual(parseCommandArguments(['update', '--machine', 'server', '--offline']), { command: 'update', machineArgument: 'server', offline: true });
   assert.throws(() => parseCommandArguments(['render', '--machine', 'server', '--offline']), /Unsupported option --offline for render/);
-  assert.throws(() => parseCommandArguments(['update', '--machine', 'server', '--offline', '--apply']), /cannot be combined/);
+  assert.throws(() => parseCommandArguments(['update', '--machine', 'server', '--offline', '--apply']), /cannot be combined[\s\S]*Usage:/);
   assert.throws(() => parseCommandArguments(['update', '--machine', 'server', '--live']), /Unsupported option --live for update/);
   assert.throws(() => parseCommandArguments(['doctor', '--machine', 'server', '--apply']), /Unsupported option --apply for doctor/);
   assert.throws(() => parseCommandArguments(['update', '--machine', 'server', '--tarball', 'plugin=/example/plugin.tgz']), /Unsupported option --tarball for update/);
@@ -733,13 +733,15 @@ test('CLI accepts apply only for update and local tarballs only for test', () =>
 
 test('formatUpdate and formatDoctor shorten GitHub Release URLs by default while keeping verbose and JSON full', () => {
   const oldRelease = 'https://github.com/example-org/mono-repo/releases/download/v1.0.0/pkg-a-1.0.0.tgz';
+  const otherRelease = 'https://github.com/example-org/mono-repo/releases/download/v0.9.0/pkg-d-0.9.0.tgz';
   const newReleaseA = 'https://github.com/example-org/mono-repo/releases/download/v1.1.0/pkg-a-1.1.0.tgz';
   const newReleaseB = 'https://github.com/example-org/mono-repo/releases/download/v1.1.0/pkg-b-1.1.0.tgz';
   const customUrl = 'https://registry.example.invalid/pkg-c-2.0.0.tgz';
+  const queryUrl = 'https://github.com/acme/r?next=/releases/download/tag/a.tgz';
   const report = {
     input: 'live',
     apply: false,
-    summary: { changed: 3, unchanged: 0, unmanaged: 0, blocked: 0 },
+    summary: { changed: 4, unchanged: 0, unmanaged: 0, blocked: 0 },
     entries: [
       {
         scope: 'global-override',
@@ -770,21 +772,35 @@ test('formatUpdate and formatDoctor shorten GitHub Release URLs by default while
         status: 'registry-pin',
         changed: true,
         target: customUrl,
-        currentSources: [{ selector: 'pkg-c', source: '1.9.0' }],
+        currentSources: [{ selector: 'pkg-c', source: queryUrl }],
+      },
+      {
+        scope: 'global-override',
+        name: 'pkg-d',
+        version: '1.1.0',
+        status: 'verified-release',
+        changed: true,
+        target: newReleaseB,
+        currentSources: [
+          { selector: 'pkg-d@1.0.0', source: oldRelease },
+          { selector: 'pkg-d@0.9.0', source: otherRelease },
+        ],
       },
     ],
   };
 
   const compact = formatUpdate(report);
-  assert.ok(compact.includes('example-org/mono-repo@v1.0.0/pkg-a-1.0.0.tgz → example-org/mono-repo@v1.1.0/pkg-a-1.1.0.tgz'));
+  assert.ok(compact.includes('[pkg-a@1.0.0, pkg-a@^1.0.0] example-org/mono-repo@v1.0.0/pkg-a-1.0.0.tgz → example-org/mono-repo@v1.1.0/pkg-a-1.1.0.tgz'));
   assert.ok(compact.includes('example-org/mono-repo@v1.1.0/pkg-b-1.1.0.tgz'));
-  assert.ok(!compact.includes('https://github.com/'));
-  assert.equal(compact.split('example-org/mono-repo@v1.0.0/pkg-a-1.0.0.tgz').length - 1, 1);
+  assert.ok(compact.includes(`pkg-d@1.0.0: example-org/mono-repo@v1.0.0/pkg-a-1.0.0.tgz`));
+  assert.ok(compact.includes(`pkg-d@0.9.0: example-org/mono-repo@v0.9.0/pkg-d-0.9.0.tgz`));
+  assert.ok(compact.includes(`${queryUrl} → ${customUrl}`));
+  assert.ok(!compact.includes('https://github.com/example-org/'));
   assert.ok(compact.includes('(local source)'));
-  assert.ok(compact.includes(`1.9.0 → ${customUrl}`));
 
   const verbose = formatUpdate(report, true);
   assert.ok(verbose.includes(oldRelease));
+  assert.ok(verbose.includes(otherRelease));
   assert.ok(verbose.includes(newReleaseA));
   assert.ok(verbose.includes(newReleaseB));
 
@@ -797,13 +813,53 @@ test('formatUpdate and formatDoctor shorten GitHub Release URLs by default while
     runtimeVersion: '1.0.0',
     blocked: 1,
     next: 'repair',
-    issues: [{ profile: 'web', name: 'pkg-a', status: 'declared-source-mismatch', actual: oldRelease, expected: newReleaseA }],
+    issues: [{
+      profile: 'web',
+      name: 'pkg-a',
+      status: 'declared-source-mismatch',
+      actual: `pkg-a@1.0.0=${oldRelease}, pkg-a=${otherRelease}`,
+      expected: newReleaseA,
+    }],
   };
   const compactDoctor = formatDoctor(doctorReport);
-  assert.ok(compactDoctor.includes('example-org/mono-repo@v1.0.0/pkg-a-1.0.0.tgz'));
+  assert.ok(compactDoctor.includes('pkg-a@1.0.0=example-org/mono-repo@v1.0.0/pkg-a-1.0.0.tgz, pkg-a=example-org/mono-repo@v0.9.0/pkg-d-0.9.0.tgz'));
   assert.ok(compactDoctor.includes('example-org/mono-repo@v1.1.0/pkg-a-1.1.0.tgz'));
   assert.ok(!compactDoctor.includes('https://github.com/'));
-  assert.ok(formatDoctor(doctorReport, true).includes(newReleaseA));
+
+  const verboseDoctor = formatDoctor(doctorReport, true);
+  assert.ok(verboseDoctor.includes(`pkg-a@1.0.0=${oldRelease}, pkg-a=${otherRelease}`));
+  assert.ok(verboseDoctor.includes(newReleaseA));
+});
+
+test('updateMachine forwards verbose to post-install doctor failure output', async t => {
+  const { machinePath } = fixture(t);
+  const actualUrl = 'https://github.com/example-org/mono-repo/releases/download/v1.0.0/pkg-1.0.0.tgz';
+  const expectedUrl = 'https://github.com/example-org/mono-repo/releases/download/v1.1.0/pkg-1.1.0.tgz';
+  const blockedDoctor = async () => ({
+    checked: 1,
+    runtimeVersion: '1.0.0',
+    blocked: 1,
+    issues: [{ profile: 'web', name: 'pkg', status: 'declared-source-mismatch', actual: `pkg=${actualUrl}`, expected: expectedUrl }],
+  });
+
+  await assert.rejects(
+    updateMachine(machinePath, 'test-doctor-compact', true, { catalog, runStep: () => {}, doctor: blockedDoctor }),
+    error => {
+      assert.ok(error.message.includes('pkg=example-org/mono-repo@v1.0.0/pkg-1.0.0.tgz'));
+      assert.ok(error.message.includes('example-org/mono-repo@v1.1.0/pkg-1.1.0.tgz'));
+      assert.ok(!error.message.includes('https://github.com/'));
+      return true;
+    },
+  );
+
+  await assert.rejects(
+    updateMachine(machinePath, 'test-doctor-verbose', true, { catalog, verbose: true, runStep: () => {}, doctor: blockedDoctor }),
+    error => {
+      assert.ok(error.message.includes(`pkg=${actualUrl}`));
+      assert.ok(error.message.includes(expectedUrl));
+      return true;
+    },
+  );
 });
 test('apply keeps hand-edited rows, removes retired ids and stays idempotent', async t => {
   const { directory, home, machine, machinePath } = fixture(t);

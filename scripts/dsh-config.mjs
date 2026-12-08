@@ -22,7 +22,7 @@ try {
       .filter(row => row.status.startsWith('blocked'));
     if (pending.length) console.log(`待发布来源（结构检查不验证安装）：${[...new Set(pending.map(row => row.name))].join(', ')}`);
   } else if (command === 'update') {
-    const report = selectReport(await updateMachine(path, label, apply, { offline }), verbose);
+    const report = selectReport(await updateMachine(path, label, apply, { offline, verbose }), verbose);
     console.log(json ? JSON.stringify(report, null, 2) : formatUpdate(report, verbose));
     if (report.blocked) process.exitCode = 2;
   } else if (command === 'rollback') {

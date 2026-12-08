@@ -319,7 +319,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
     }
     if (report.blocked) {
       writeFileSync(join(backup, 'doctor.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
-      throw new Error(`Post-install doctor blocked configuration application:\n${formatDoctor({ ...report, next: doctorNext(report.issues) })}\nFull report: ${join(backup, 'doctor.json')}`);
+      throw new Error(`Post-install doctor blocked configuration application:\n${formatDoctor({ ...report, next: doctorNext(report.issues) }, dependencies.verbose)}\nFull report: ${join(backup, 'doctor.json')}`);
     }
     // Publish source files before the patch that references them.
     for (const { path, contents } of localPlugins) {
