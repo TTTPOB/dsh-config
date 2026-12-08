@@ -195,8 +195,9 @@ export async function grantVerifiedCompatibility(machine, targets, report, catal
   return granted;
 }
 
+// Without globalArguments only the profiles are installed; the global DSH project is left as is.
 async function installDeclared(deployment, globalArguments, execute) {
-  await execute(globalArguments, dirname(deployment.globalWorkspacePath), { ...process.env, PATH: deployment.globalBinDir + delimiter + process.env.PATH });
+  if (globalArguments) await execute(globalArguments, dirname(deployment.globalWorkspacePath), { ...process.env, PATH: deployment.globalBinDir + delimiter + process.env.PATH });
   for (const profile of Object.values(deployment.profiles)) await execute(['pnpm', 'install', '--no-frozen-lockfile', '--ignore-workspace', '--config.auto-install-peers=false', '--config.enable-global-virtual-store=false'], dirname(profile.packagePath));
 }
 
@@ -281,12 +282,16 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   console.error('[apply] pre-install doctor started');
   const before = await inspect(machine, targets);
   console.error(`[apply] pre-install doctor finished: blocked=${before.blocked}`);
-  const manifestChanged = preview.files.some(file => file.kind === 'installation' && file.changed);
+  const changedManifests = preview.files.filter(file => file.kind === 'installation' && file.changed).map(file => file.path);
   const configChanged = preview.files.some(file => file.kind !== 'installation' && file.changed);
-  const needsInstall = preview.runtime?.changed || manifestChanged || before.issues.some(issue => ['missing-installed-package', 'installed-version-mismatch', 'declared-source-mismatch', 'missing-built-entry', 'invalid-built-entry'].includes(issue.status));
+  const installIssues = before.issues.filter(issue => ['missing-installed-package', 'installed-version-mismatch', 'declared-source-mismatch', 'missing-built-entry', 'invalid-built-entry'].includes(issue.status));
+  // A profile package resolves from its profile; every other issue concerns the global DSH project.
+  const fromProfile = issue => targets.entries.some(row => row.scope === 'profile' && row.profile === issue.profile && row.name === issue.name);
+  const needsGlobalInstall = preview.runtime?.changed || changedManifests.includes(deployment.globalWorkspacePath) || installIssues.some(issue => !fromProfile(issue));
+  const needsInstall = needsGlobalInstall || changedManifests.length > 0 || installIssues.length > 0;
   let granted = [];
   if (!needsInstall && !configChanged && !before.blocked) return { ...preview, apply: true, noOp: true, granted, activation: 'No target changes; Host activation was not checked.' };
-  const installArguments = needsInstall ? globalInstallArguments(deployment, catalog.runtimeVersion) : undefined;
+  const installArguments = needsGlobalInstall ? globalInstallArguments(deployment, catalog.runtimeVersion) : undefined;
   const generatedDir = dependencies.generatedDir ?? join(root, 'generated');
   mkdirSync(generatedDir, { recursive: true, mode: 0o700 });
   const backup = mkdtempSync(join(generatedDir, `${label}-backup-`));

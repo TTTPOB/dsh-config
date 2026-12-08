@@ -210,6 +210,28 @@ test('explicit catalog runtime upgrades an otherwise aligned installation withou
     doctor: healthy, runStep: () => assert.fail('aligned runtime reinstalled') })).noOp, true);
 });
 
+test('apply installs the global DSH project only when a global target or global package needs it', async t => {
+  const { machine, machinePath, home } = fixture(t);
+  await updateMachine(machinePath, 'scope-baseline', true, { catalog, doctor: healthy, runStep: () => {} });
+  const profileDirectory = join(home, 'profiles/web');
+  const installs = async (label, options) => {
+    const calls = [];
+    await updateMachine(machinePath, label, true, { doctor: healthy, ...options, runStep: (argv, cwd) => calls.push(argv.includes('--global') ? 'global' : cwd) });
+    return calls;
+  };
+  const pluginUpgrade = { ...catalog, packages: catalog.packages.map(row => row.package === 'managed-plugin'
+    ? { ...row, version: '3.0.0', url: url.replaceAll('2.0.0', '3.0.0') } : row) };
+  assert.deepEqual(await installs('scope-profile-manifest', { catalog: pluginUpgrade }), [profileDirectory]);
+  const issue = (name, inspected = 0) => ({ catalog: pluginUpgrade, doctor: async () => inspected++ === 0
+    ? { blocked: 1, issues: [{ profile: 'web', name, status: 'installed-version-mismatch' }] } : healthy() });
+  assert.deepEqual(await installs('scope-profile-issue', issue('managed-plugin')), [profileDirectory]);
+  assert.deepEqual(await installs('scope-global-issue', issue('managed-runtime')), ['global', profileDirectory]);
+  const runtimeUpgrade = { ...pluginUpgrade, runtimeVersion: '0.2.1-rc.1' };
+  assert.deepEqual(await installs('scope-runtime', { catalog: runtimeUpgrade }), ['global', profileDirectory]);
+  writeJson(machine.deployment.hostManifest, { name: '@deepseek-ai/dsh', version: '0.2.1-rc.1' });
+  const overrideUpgrade = { ...runtimeUpgrade, packages: runtimeUpgrade.packages.map(row => row.package === 'managed-runtime' ? { ...row, version: '3.0.0' } : row) };
+  assert.deepEqual(await installs('scope-global-manifest', { catalog: overrideUpgrade }), ['global', profileDirectory]);
+});
 
 const verifiedCatalog = { ...catalog, verifiedCompatibility: { 'managed-plugin@2.0.0': ['0.1.7-rc.2'] } };
 const denied = { runtimeVersion: '0.1.7-rc.2', blocked: 1, issues: [
