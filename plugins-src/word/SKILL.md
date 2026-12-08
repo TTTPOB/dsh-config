@@ -48,7 +48,7 @@ Office.js writes are not atomic. When a call throws, its earlier steps have usua
 
 To count a collection, load `items` and read `length`.
 
-Some APIs need newer requirement sets: comments WordApi 1.4, fields 1.5, tracked changes 1.6, `range.pages` WordApiDesktop 1.2. When a load throws `ApiNotFound`, drop that part of the query and carry on with the rest.
+Some APIs need newer requirement sets: comments and reading fields WordApi 1.4, inserting or updating fields 1.5, tracked changes 1.6, `range.pages` WordApiDesktop 1.2. When a load throws `ApiNotFound`, drop that part of the query and carry on with the rest.
 
 ## What the user points at
 
@@ -132,7 +132,7 @@ Avoid `startNewList()` on a freshly inserted paragraph; it can throw. Adjacent i
 - Footnotes: `range.insertFootnote(text)`, never `[1]` in the text.
 - Hyperlinks: set `range.hyperlink`; `""` removes it.
 - Headers and footers: `section.getHeader(...)` or `getFooter(...)` with `"Primary"`, `"FirstPage"` or `"EvenPages"` return a `Body`. Read them before editing and update every variant in use. `word_search_doc_text` does not search them.
-- Content controls: list `document.contentControls` with `tag`, `title` and `placeholderText`; many templates identify them only by placeholder. Fill them and keep the containers. After `insertText(..., "Replace")` the control's proxy is stale; fetch it again from `contentControls` before reading back. Without controls, look for `[BRACKETED]` markers.
+- Content controls: list `document.contentControls` with `tag`, `title` and `placeholderText`; many templates identify them only by placeholder. Fill them and keep the containers. Before filling one, check `removeWhenEdited`: when it is true, writing into the control removes it. Without controls, look for `[BRACKETED]` markers.
 - Templates: `document.insertFileFromBase64(files.tpl, "Replace", { importStyles: true })` applies a whole template including headers; `body.insertFileFromBase64(files.tpl, "End")` appends content only. There is no partial insert.
 - Images: select an empty anchor paragraph and call `word_insert_image` with `where: "selection"` (the selection is replaced), or use `range.insertInlinePictureFromBase64(files.img, "After")`. Check that the picture did not land in a list item or heading.
 - Floating shapes are in `body.shapes` on desktop Word. Deleting the anchor paragraph deletes the shape.
@@ -193,11 +193,14 @@ return [anchor, heading, para].map(p => ({ text: p.text.slice(0, 40), style: p.s
 
 ```javascript
 // C. Add an item after the list item `anchor` without typing its number.
-const item = anchor.insertParagraph("Acceptance criteria", "After");
-item.load("isListItem");
+anchor.load("isListItem");
+await context.sync();
+if (!anchor.isListItem) return { error: "anchor is not a list item; the document may type its numbers" };
 anchor.load("listItem/level");
 const list = anchor.list;
 list.load("id");
+const item = anchor.insertParagraph("Acceptance criteria", "After");
+item.load("isListItem");
 await context.sync(); // attachToList needs a synced paragraph
 if (!item.isListItem) item.attachToList(list.id, anchor.listItem.level); // attaching twice throws
 item.load("listItem/listString");
@@ -217,30 +220,36 @@ const whole = paras.items.filter(p => p.font.highlightColor).map(p => p.text); /
 const words = paras.items.filter(p => p.font.highlightColor === "")         // partly highlighted
   .map(p => { const w = p.getTextRanges([" "], true); w.load("items/text, items/font/highlightColor"); return w; });
 await context.sync(); // one sync for every paragraph
-return [...whole, ...words.flatMap(w => w.items.filter(r => r.font.highlightColor).map(r => r.text))];
+const parts = words.flatMap(w => w.items);
+return {
+  highlighted: [...whole, ...parts.filter(r => r.font.highlightColor).map(r => r.text)],
+  partly: parts.filter(r => r.font.highlightColor === "").map(r => r.text), // inside one word, or text without spaces: narrow down further
+};
 ```
 
 ```javascript
-// E. Answer a comment by editing inside its anchor, then accept the revisions the user named.
+// E. Answer a comment by editing inside its anchor, then accept the revisions in the clause `anchor` the user named.
 const comments = context.document.body.getComments(); // WordApi 1.4
 comments.load("items/id");
 await context.sync();
 const c = comments.items.find(x => x.id === "2028532967");
 if (!c) return { error: "comment not found" };
-const hits = c.getRange().search("Vendor shall indemnify", { matchCase: true });
-hits.load("items");
+const commented = c.getRange();
+commented.load("text");
+const hits = commented.search("Vendor shall indemnify", { matchCase: true });
+hits.load("items/text");
 await context.sync();
 if (hits.items.length !== 1) return { error: "phrase not in anchor", matches: hits.items.length };
-hits.items[0].insertText("Each party shall indemnify", "Replace"); // a sub-range keeps the thread
+if (hits.items[0].text === commented.text) return { error: "phrase is the whole anchor; replacing it deletes the thread" };
+hits.items[0].insertText("Each party shall indemnify", "Replace");
 await context.sync();
 c.reply("Made the indemnity mutual."); // after the edit landed; leave the thread open
-const revisions = context.document.body.getTrackedChanges(); // WordApi 1.6
-revisions.load("items/author");
+const revisions = anchor.getTrackedChanges(); // WordApi 1.6; only this clause, not the whole body
+revisions.load("items");
 await context.sync();
-const named = revisions.items.filter(r => r.author === "Legal Team");
-named.forEach(r => r.accept());
+revisions.items.forEach(r => r.accept());
 await context.sync(); // one sync for the whole batch
-return { replied: c.id, accepted: named.length };
+return { replied: c.id, accepted: revisions.items.length };
 ```
 
 ```javascript
