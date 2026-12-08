@@ -55,6 +55,12 @@ test('powerpoint edit_built_chart spec is stripped only when equal to create_sli
     {clientName:'create_slide_chart',description:'Create chart',inputSchema:{type:'object',properties:{spec:structuredClone(specSchema)}}},
     {clientName:'edit_built_chart',description:'Edit chart',inputSchema:{type:'object',properties:{spec:structuredClone(editSpec)}}},
   ];
+  const ownDescription={...specSchema,description:'The full replacement chart. Fields left out are dropped.'};
+  const ownTools=makeTools(specSchema);ownTools[1].inputSchema.properties.spec=structuredClone(ownDescription);
+  const own=powerPointCatalogDefinitions(ownTools).find(t=>t.clientName==='edit_built_chart').inputSchema.properties.spec;
+  assert.equal(own.description,"The full replacement chart. Fields left out are dropped. Same shape and field meanings as powerpoint_create_slide_chart's spec.");
+  assert.equal('description' in own.properties.kind,false);
+
   const same=powerPointCatalogDefinitions(makeTools(specSchema));
   const sameEditSpec=same.find(t=>t.clientName==='edit_built_chart').inputSchema.properties.spec;
   assert.equal(sameEditSpec.description,"Chart spec. Details here. Same shape and field meanings as powerpoint_create_slide_chart's spec.");

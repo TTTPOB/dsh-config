@@ -43,13 +43,18 @@ export function catalogDefinitions(tools: CatalogTool[]) {
     description += suffixes[tool.clientName] ?? '';
     return { ...tool, description, inputSchema: parameters as Schema & { type: 'object' } };
   });
-  const createChartSpec = prepared.find(t => t.clientName === 'create_slide_chart')?.inputSchema.properties?.spec;
+  // The two specs differ only in their own top-level description, which says how each tool uses the spec.
+  const createSpec = prepared.find(t => t.clientName === 'create_slide_chart')?.inputSchema.properties?.spec;
   const editChart = prepared.find(t => t.clientName === 'edit_built_chart');
-  if (createChartSpec && editChart?.inputSchema.properties?.spec && deepEqual(editChart.inputSchema.properties.spec, createChartSpec)) {
-    const stripped = stripDescriptions(editChart.inputSchema.properties.spec);
-    const original = editChart.inputSchema.properties.spec.description;
-    stripped.description = (original ? original + ' ' : '') + "Same shape and field meanings as powerpoint_create_slide_chart's spec.";
-    editChart.inputSchema.properties.spec = stripped;
+  const editSpec = editChart?.inputSchema.properties?.spec;
+  if (createSpec && editSpec) {
+    const { description: _create, ...createRest } = createSpec;
+    const { description: original, ...editRest } = editSpec;
+    if (deepEqual(editRest, createRest)) {
+      const stripped = stripDescriptions(editSpec);
+      stripped.description = (original ? original + ' ' : '') + "Same shape and field meanings as powerpoint_create_slide_chart's spec.";
+      editChart.inputSchema.properties!.spec = stripped;
+    }
   }
   return prepared;
 }

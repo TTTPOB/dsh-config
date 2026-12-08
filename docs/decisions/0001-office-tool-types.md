@@ -15,7 +15,7 @@ PTC 模式下，Harness 把每个工具的输入和输出 JSON Schema 渲染成 
 
 ## 决定
 
-1. **参数 schema 留在子集内。** `files` 写成 `{ type: 'object', additionalProperties: true }`，值的类型（DSH 机器上的绝对路径）写在 description 里；运行时校验键名和路径。Word 的 `word_execute_office_js` 直接返回代码的返回值，不再套 `{ success, result }`，与 PowerPoint 一致；ops 仓库里 helper 下发的 Word skill 同步修改。两端在未传 `files` 时都绑定空对象。
+1. **参数 schema 留在子集内。** `files` 写成 `{ type: 'object', additionalProperties: true }`，值的类型（DSH 机器上的绝对路径）写在 description 里；运行时校验键名和路径。Word 的 `word_execute_office_js` 直接返回代码的返回值，不再套 `{ success, result }`，与 PowerPoint 一致；Word skill 同步修改。两端在未传 `files` 时都绑定空对象。
 2. **为已知目录工具手写返回值 schema。** PowerPoint 15 个、Word 6 个，外层保持 helper 的 `{ success: true, ... }`：有数据的工具放在 `result` 下，`slide_id_update`、`new_slide_id` 等元数据与 `success` 同级，部分工具没有 `result`。helper 新增而插件不认识的工具仍用通用 JSON。只声明模型读回和判断时需要的字段，其余字段用开放对象放行。Word 目录工具报告 `success: false` 时，插件抛出工具错误。
 3. **控制 SDK 体积。** 按 e2db647 实测（43 个工具全部直接声明），SDK 比改动前（4f1b55c）多约 4.9K 字符，每次请求都会带上。其中 21 个输出类型相对通用 JSON 多约 5.4K（目标 4.5K），缩短描述等改动抵掉了一部分。这些数字会随后续修改变化。再删就要删掉替换位置、跳过原因、图表样式等模型实际要读的字段，所以接受这个超出。
 4. **`duplicate_slide` 返回 `new_slide_id`。** 插件在同一个串行队列里比较复制前后的页 ID。恰好多出一个时返回它；多出零个或几个，或者复制成功后读回失败，就原样返回、不抛错，避免模型再复制一次。读回有单独的短时限，不会让已完成的复制变成工具超时。
