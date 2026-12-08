@@ -69,6 +69,10 @@
 - insert:
     - id: mcp-panel
       name: dsh-mcp-panel
+# Appended after the base bundle so timeout, checkpoint and spill policies wrap its tool hooks.
+- insert:
+    - id: secret-redact
+      name: dsh-secret-redact
 - id: llm-pi-ai
   config:
     providers:

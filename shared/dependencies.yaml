@@ -124,6 +124,13 @@ packages:
     policy: release
     version: 0.8.1
     url: https://github.com/TTTPOB/dsh-active-context/releases/download/v0.8.1/dsh-active-context-0.8.1.tgz
+  - package: dsh-secret-redact
+    scope: profile
+    required: true
+    patchOnly: true
+    policy: release
+    version: 0.1.0
+    url: https://github.com/TTTPOB/dsh-secret-redact/releases/download/v0.1.0/dsh-secret-redact-0.1.0.tgz
   - package: dsh-workspace-envrc
     scope: profile
     patchOnly: true
