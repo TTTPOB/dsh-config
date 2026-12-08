@@ -233,6 +233,19 @@ test('apply installs the global DSH project only when a global target or global 
   assert.deepEqual(await installs('scope-global-manifest', { catalog: overrideUpgrade }), ['global', profileDirectory]);
 });
 
+test('a failed global install leaves the global change visible to a retry without rollback', async t => {
+  const { machinePath, home } = fixture(t);
+  await updateMachine(machinePath, 'retry-baseline', true, { catalog, doctor: healthy, runStep: () => {} });
+  const upgrade = { ...catalog, packages: catalog.packages.map(row => row.package === 'managed-runtime' ? { ...row, version: '3.0.0' }
+    : row.package === 'managed-plugin' ? { ...row, version: '3.0.0', url: url.replaceAll('2.0.0', '3.0.0') } : row) };
+  await assert.rejects(updateMachine(machinePath, 'retry-failed', true, { catalog: upgrade, doctor: healthy,
+    runStep: argv => { if (argv.includes('--global')) throw new Error('fetch failed'); } }), /backup retained/);
+  const calls = [];
+  await updateMachine(machinePath, 'retry-again', true, { catalog: upgrade, doctor: healthy,
+    runStep: (argv, cwd) => calls.push(argv.includes('--global') ? 'global' : cwd) });
+  assert.deepEqual(calls, ['global', join(home, 'profiles/web')]);
+});
+
 const verifiedCatalog = { ...catalog, verifiedCompatibility: { 'managed-plugin@2.0.0': ['0.1.7-rc.2'] } };
 const denied = { runtimeVersion: '0.1.7-rc.2', blocked: 1, issues: [
   { profile: 'web', name: 'managed-plugin', version: '2.0.0', status: 'compatibility-blocked' },

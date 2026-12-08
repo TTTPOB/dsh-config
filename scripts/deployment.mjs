@@ -306,10 +306,14 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   // Report a usable backup before mutation so an external timeout can still recover.
   console.error(`[apply] backup ready: ${backup}`);
   const execute = dependencies.runStep ?? ((argv, cwd, env) => runStep(argv, cwd, env, { logDir: generatedDir }));
+  let globalPending = Boolean(installArguments);
   try {
     if (needsInstall) {
-      for (const [path, contents] of manifests) writeFileSync(path, contents, { mode: 0o600 });
-      await installDeclared(deployment, installArguments, execute);
+      for (const [path, contents] of manifests) if (changedManifests.includes(path)) writeFileSync(path, contents, { mode: 0o600 });
+      await installDeclared(deployment, installArguments, async (argv, cwd, env) => {
+        await execute(argv, cwd, env);
+        if (argv === installArguments) globalPending = false;
+      });
     }
     console.error('[apply] post-install doctor started');
     let report = needsInstall ? await inspect(machine, targets) : before;
@@ -333,6 +337,8 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
     }
     for (const [path, contents] of configFiles) writeFileSync(path, contents, { mode: 0o600 });
   } catch (error) {
+    // Restore the global declaration so a retry without rollback still sees the global change.
+    if (globalPending) copyFileSync(join(backup, String(backupFiles.indexOf(deployment.globalWorkspacePath))), deployment.globalWorkspacePath);
     throw new Error(`${error.message}; backup retained: ${backup}. Installation may have changed; Host was not started or stopped.`);
   }
   return { ...preview, apply: true, backup, granted, activation: 'installed-not-activated; external Host restart and behavior verification required' };
