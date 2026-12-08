@@ -1,5 +1,5 @@
 import type { CatalogTool } from '../../shared/catalog.ts';
-import { normalizeSchema, qualifyDescriptions } from '../../shared/catalog-schema.ts';
+import { dedupeOneOfDescriptions, normalizeSchema, qualifyDescriptions } from '../../shared/catalog-schema.ts';
 import type { Schema } from '../../shared/types.ts';
 
 const descriptions: Record<string, string> = {
@@ -14,7 +14,7 @@ const sentenceReplacements: Record<string, { index: number; text: string }> = {
 export function catalogDefinitions(tools: CatalogTool[]) {
   const describe = qualifyDescriptions('word_', [...tools.map(tool => tool.clientName), 'execute_office_js']);
   return tools.map(tool => {
-    const parameters = normalizeSchema(tool.inputSchema, describe);
+    const parameters = dedupeOneOfDescriptions(normalizeSchema(tool.inputSchema, describe));
     let description = descriptions[tool.clientName] ?? describe(tool.description);
     const replacement = sentenceReplacements[tool.clientName];
     if (replacement) {

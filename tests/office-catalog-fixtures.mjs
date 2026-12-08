@@ -1,4 +1,12 @@
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+// Plugins default their catalog cache under DSH_HOME; keep test catalogs out of the real one.
+const home = mkdtempSync(join(tmpdir(), 'office-dsh-home-'));
+process.env.DSH_HOME = home;
+process.on('exit', () => rmSync(home, { recursive: true, force: true }));
 
 function canonical(value) {
   if (Array.isArray(value)) return value.map(canonical);

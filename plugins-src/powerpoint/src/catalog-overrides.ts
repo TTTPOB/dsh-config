@@ -1,5 +1,5 @@
 import type { CatalogTool } from '../../shared/catalog.ts';
-import { normalizeSchema, qualifyDescriptions } from '../../shared/catalog-schema.ts';
+import { dedupeOneOfDescriptions, deepEqual, normalizeSchema, qualifyDescriptions, stripDescriptions } from '../../shared/catalog-schema.ts';
 import type { Schema } from '../../shared/types.ts';
 import { slideIdDescription } from './schemas.ts';
 
@@ -28,9 +28,9 @@ const fieldDescriptions: Record<string, Record<string, string>> = {
 /** DSH-owned references and writeback guidance; runtime prose comes from the catalog. */
 export function catalogDefinitions(tools: CatalogTool[]) {
   const describe = qualifyDescriptions('powerpoint_', [...tools.map(tool => tool.clientName), 'execute_office_js']);
-  return tools.map(tool => {
-    if (tool.clientName === 'verify_slides') return { ...tool, description: descriptions.verify_slides, inputSchema: verifyParameters };
-    const parameters = normalizeSchema(tool.inputSchema, describe);
+  const prepared = tools.map(tool => {
+    if (tool.clientName === 'verify_slides') return { ...tool, description: descriptions.verify_slides, inputSchema: verifyParameters as Schema & { type: 'object' } };
+    const parameters = dedupeOneOfDescriptions(normalizeSchema(tool.inputSchema, describe));
     for (const [key, field] of Object.entries(parameters.properties ?? {})) {
       if (['slide_id', 'from_slide_id', 'to_slide_id'].includes(key)) field.description = slideIdDescription;
       if (key === 'slide_ids' && field.items) field.items.description = slideIdDescription;
@@ -43,4 +43,13 @@ export function catalogDefinitions(tools: CatalogTool[]) {
     description += suffixes[tool.clientName] ?? '';
     return { ...tool, description, inputSchema: parameters as Schema & { type: 'object' } };
   });
+  const createChartSpec = prepared.find(t => t.clientName === 'create_slide_chart')?.inputSchema.properties?.spec;
+  const editChart = prepared.find(t => t.clientName === 'edit_built_chart');
+  if (createChartSpec && editChart?.inputSchema.properties?.spec && deepEqual(editChart.inputSchema.properties.spec, createChartSpec)) {
+    const stripped = stripDescriptions(editChart.inputSchema.properties.spec);
+    const original = editChart.inputSchema.properties.spec.description;
+    stripped.description = (original ? original + ' ' : '') + "Same shape and field meanings as powerpoint_create_slide_chart's spec.";
+    editChart.inputSchema.properties.spec = stripped;
+  }
+  return prepared;
 }

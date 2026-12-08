@@ -1,6 +1,8 @@
 // Generated from plugins-src/powerpoint; run pnpm build:powerpoint. Do not edit directly.
+import os from "node:os";
+import { basename, dirname, isAbsolute, join } from "node:path";
 import { readFile } from "node:fs/promises";
-import { isAbsolute } from "node:path";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 //#region plugins-src/powerpoint/src/config.ts
 var name = "dsh-powerpoint";
 var Config = { "~standard": {
@@ -8,6 +10,7 @@ var Config = { "~standard": {
 	vendor: name,
 	validate(input) {
 		const value = {
+			catalogCacheFile: join(process.env.DSH_HOME || join(os.homedir(), ".dsh"), "cache", "dsh-office", "powerpoint-catalog.json"),
 			catalogRefreshMs: 3e5,
 			catalogRetryInitialMs: 1e3,
 			catalogRetryMaxMs: 3e4,
@@ -65,6 +68,10 @@ var Config = { "~standard": {
 		]) if (!Number.isSafeInteger(value[key]) || value[key] <= 0) issues.push({
 			message: key + " must be a positive integer",
 			path: [key]
+		});
+		if (typeof value.catalogCacheFile !== "string" || !value.catalogCacheFile.trim()) issues.push({
+			message: "catalogCacheFile must be a non-empty string",
+			path: ["catalogCacheFile"]
 		});
 		if (typeof value.autoHide !== "boolean") issues.push({
 			message: "autoHide must be boolean",
@@ -339,6 +346,50 @@ function startCatalog(ctx, host, policy, fetchCatalog, prepare) {
 	let current;
 	let retryMs = policy.catalogRetryInitialMs;
 	let pending;
+	const applyGeneration = (catalog) => {
+		if (catalog.revision === revision) return false;
+		const next = prepare(catalog.tools);
+		if (new Set(next.map((tool) => tool.name)).size !== next.length) throw new Error(host + " catalog maps multiple tools to the same public name");
+		for (const dispose of disposers) dispose();
+		disposers = [];
+		revision = void 0;
+		try {
+			for (const definition of next) try {
+				disposers.push(ctx.tools.register(definition));
+			} catch (error) {
+				throw new Error("Could not register " + definition.name + ": " + String(error), { cause: error });
+			}
+		} catch (error) {
+			for (const dispose of disposers) dispose();
+			disposers = [];
+			throw error;
+		}
+		revision = catalog.revision;
+		current = catalog;
+		return true;
+	};
+	const writeCache = (catalog) => {
+		if (!policy.catalogCacheFile) return;
+		try {
+			const dir = dirname(policy.catalogCacheFile);
+			mkdirSync(dir, { recursive: true });
+			const tmp = join(dir, "." + basename(policy.catalogCacheFile) + "." + process.pid + "." + Date.now() + ".tmp");
+			writeFileSync(tmp, JSON.stringify({
+				host: catalog.host,
+				revision: catalog.revision,
+				source: catalog.source,
+				tools: catalog.tools
+			}), "utf8");
+			renameSync(tmp, policy.catalogCacheFile);
+		} catch (error) {
+			(ctx.logger ?? console).warn(host + " catalog cache write failed: " + String(error));
+		}
+	};
+	if (policy.catalogCacheFile) try {
+		applyGeneration(parseCatalog(JSON.parse(readFileSync(policy.catalogCacheFile, "utf8")), host));
+	} catch (error) {
+		if (error?.code !== "ENOENT") (ctx.logger ?? console).warn(host + " catalog cache load failed; ignoring: " + String(error));
+	}
 	const schedule = (delay) => {
 		if (controller.signal.aborted) return;
 		timer = setTimeout(() => {
@@ -356,26 +407,7 @@ function startCatalog(ctx, host, policy, fetchCatalog, prepare) {
 			try {
 				const catalog = parseCatalog(await fetchCatalog(controller.signal), host);
 				if (controller.signal.aborted) return;
-				if (catalog.revision !== revision) {
-					const next = prepare(catalog.tools);
-					if (new Set(next.map((tool) => tool.name)).size !== next.length) throw new Error(host + " catalog maps multiple tools to the same public name");
-					for (const dispose of disposers) dispose();
-					disposers = [];
-					revision = void 0;
-					try {
-						for (const definition of next) try {
-							disposers.push(ctx.tools.register(definition));
-						} catch (error) {
-							throw new Error("Could not register " + definition.name + ": " + String(error), { cause: error });
-						}
-					} catch (error) {
-						for (const dispose of disposers) dispose();
-						disposers = [];
-						throw error;
-					}
-					revision = catalog.revision;
-					current = catalog;
-				}
+				if (applyGeneration(catalog)) writeCache(catalog);
 				retryMs = policy.catalogRetryInitialMs;
 				schedule(policy.catalogRefreshMs);
 			} catch (error) {
@@ -436,6 +468,55 @@ function normalizeSchema(input, describe) {
 	else if (key === "items") output.items = normalizeSchema(value, describe);
 	else if (key === "additionalProperties" && typeof value !== "boolean") throw new Error("Office catalog schema-valued additionalProperties is not supported by DSH");
 	else output[key] = key === "description" ? describe(value) : value;
+	return output;
+}
+function deepEqual(a, b) {
+	if (Object.is(a, b)) return true;
+	if (typeof a !== typeof b || a === null || b === null || typeof a !== "object") return false;
+	if (Array.isArray(a) !== Array.isArray(b)) return false;
+	if (Array.isArray(a)) {
+		const arrB = b;
+		return a.length === arrB.length && a.every((v, i) => deepEqual(v, arrB[i]));
+	}
+	const objA = a;
+	const objB = b;
+	const keysA = Object.keys(objA);
+	const keysB = Object.keys(objB);
+	return keysA.length === keysB.length && keysA.every((k) => Object.prototype.hasOwnProperty.call(objB, k) && deepEqual(objA[k], objB[k]));
+}
+function stripDescriptions(schema) {
+	const output = {};
+	for (const [key, value] of Object.entries(schema)) {
+		if (key === "description") continue;
+		if (key === "properties") output.properties = Object.fromEntries(Object.entries(value).map(([k, v]) => [k, stripDescriptions(v)]));
+		else if (key === "oneOf") output.oneOf = value.map(stripDescriptions);
+		else if (key === "items") output.items = stripDescriptions(value);
+		else output[key] = value;
+	}
+	return output;
+}
+/** Strip repeated property descriptions in later oneOf branches when identical to an earlier branch. */
+function dedupeOneOfDescriptions(schema) {
+	const output = { ...schema };
+	if (output.properties) output.properties = Object.fromEntries(Object.entries(output.properties).map(([k, v]) => [k, dedupeOneOfDescriptions(v)]));
+	if (output.items) output.items = dedupeOneOfDescriptions(output.items);
+	if (output.oneOf) {
+		const branches = output.oneOf.map(dedupeOneOfDescriptions);
+		for (let i = 1; i < branches.length; i++) {
+			const branch = branches[i];
+			if (!branch.properties) continue;
+			let nextProps;
+			for (const [propName, propSchema] of Object.entries(branch.properties)) if (branches.slice(0, i).some((earlier) => earlier.properties && Object.prototype.hasOwnProperty.call(earlier.properties, propName) && deepEqual(earlier.properties[propName], propSchema))) {
+				nextProps ??= { ...branch.properties };
+				nextProps[propName] = stripDescriptions(propSchema);
+			}
+			if (nextProps) branches[i] = {
+				...branch,
+				properties: nextProps
+			};
+		}
+		output.oneOf = branches;
+	}
 	return output;
 }
 /** Resolve only whole raw tool-name references, leaving already-qualified names untouched. */
@@ -540,13 +621,13 @@ var fieldDescriptions = { edit_slide_master: { code: "The JSZip archive includes
 /** DSH-owned references and writeback guidance; runtime prose comes from the catalog. */
 function catalogDefinitions(tools) {
 	const describe = qualifyDescriptions("powerpoint_", [...tools.map((tool) => tool.clientName), "execute_office_js"]);
-	return tools.map((tool) => {
+	const prepared = tools.map((tool) => {
 		if (tool.clientName === "verify_slides") return {
 			...tool,
 			description: descriptions.verify_slides,
 			inputSchema: verifyParameters
 		};
-		const parameters = normalizeSchema(tool.inputSchema, describe);
+		const parameters = dedupeOneOfDescriptions(normalizeSchema(tool.inputSchema, describe));
 		for (const [key, field] of Object.entries(parameters.properties ?? {})) {
 			if ([
 				"slide_id",
@@ -566,6 +647,15 @@ function catalogDefinitions(tools) {
 			inputSchema: parameters
 		};
 	});
+	const createChartSpec = prepared.find((t) => t.clientName === "create_slide_chart")?.inputSchema.properties?.spec;
+	const editChart = prepared.find((t) => t.clientName === "edit_built_chart");
+	if (createChartSpec && editChart?.inputSchema.properties?.spec && deepEqual(editChart.inputSchema.properties.spec, createChartSpec)) {
+		const stripped = stripDescriptions(editChart.inputSchema.properties.spec);
+		const original = editChart.inputSchema.properties.spec.description;
+		stripped.description = (original ? original + " " : "") + "Same shape and field meanings as powerpoint_create_slide_chart's spec.";
+		editChart.inputSchema.properties.spec = stripped;
+	}
+	return prepared;
 }
 //#endregion
 //#region plugins-src/shared/catalog-output-schema.ts

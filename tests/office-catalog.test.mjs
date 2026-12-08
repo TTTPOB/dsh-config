@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import * as PowerPoint from '../plugins/powerpoint.mjs';
@@ -194,4 +196,66 @@ test('Word skill provider follows committed catalog generations, including missi
   fail=false;t.mock.timers.tick(5);await settled();assert.equal((await provider.get()).content,updated.content);
   response=catalog('Word',[]);t.mock.timers.tick(100);await settled();
   assert.deepEqual(await provider.list(),[]);await assert.rejects(provider.get(),/no skill/);
+});
+
+function tempCache(t, name = 'catalog.json') {
+  const dir = mkdtempSync(join(tmpdir(), 'office-catalog-cache-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return join(dir, 'nested', name);
+}
+
+test('catalog cache present + helper offline registers tools immediately', async t => {
+  const cacheFile = tempCache(t);
+  const cached = catalog('PowerPoint', ['cached_tool']);
+  mkdirSync(join(cacheFile, '..'), { recursive: true });
+  writeFileSync(cacheFile, JSON.stringify(cached), 'utf8');
+  t.mock.method(globalThis, 'fetch', async () => { throw new Error('helper offline'); });
+  const cfg = PowerPoint.Config['~standard'].validate({
+    catalogCacheFile: cacheFile, autoHide: false, catalogRefreshMs: 100, catalogRetryInitialMs: 5, catalogRetryMaxMs: 20,
+  }).value;
+  const f = registry(t, PowerPoint, cfg);
+  assert.ok(f.tools.has('powerpoint_cached_tool'));
+  await settled();
+  assert.ok(f.tools.has('powerpoint_cached_tool'));
+});
+
+test('successful fetch writes cache without skill and revision change rewrites cache', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const cacheFile = tempCache(t);
+  const skill = { name: 'word', description: 'Synthetic', content: '# Help' };
+  let response = catalog('Word', ['first_tool'], skill);
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(response)));
+  const cfg = Word.Config['~standard'].validate({
+    catalogCacheFile: cacheFile, autoHide: false, catalogRefreshMs: 100, catalogRetryInitialMs: 5, catalogRetryMaxMs: 20,
+  }).value;
+  const f = registry(t, Word, cfg);
+  await settled();
+  assert.ok(f.tools.has('word_first_tool'));
+  const written1 = JSON.parse(readFileSync(cacheFile, 'utf8'));
+  assert.equal(written1.revision, response.revision);
+  assert.equal('skill' in written1, false);
+
+  response = catalog('Word', ['second_tool'], skill);
+  t.mock.timers.tick(100);
+  await settled();
+  assert.ok(f.tools.has('word_second_tool'));
+  const written2 = JSON.parse(readFileSync(cacheFile, 'utf8'));
+  assert.equal(written2.revision, response.revision);
+  assert.deepEqual(written2.tools.map(x => x.clientName), ['second_tool']);
+});
+
+test('corrupt catalog cache is ignored with warning and helper fetch still succeeds', async t => {
+  const cacheFile = tempCache(t);
+  mkdirSync(join(cacheFile, '..'), { recursive: true });
+  writeFileSync(cacheFile, '{not valid json', 'utf8');
+  const response = catalog('PowerPoint', ['fresh_tool']);
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(response)));
+  const cfg = PowerPoint.Config['~standard'].validate({
+    catalogCacheFile: cacheFile, autoHide: false, catalogRefreshMs: 100, catalogRetryInitialMs: 5, catalogRetryMaxMs: 20,
+  }).value;
+  const f = registry(t, PowerPoint, cfg);
+  assert.equal(f.warnings.length, 1);
+  assert.match(f.warnings[0], /catalog cache load failed/);
+  await settled();
+  assert.ok(f.tools.has('powerpoint_fresh_tool'));
 });
