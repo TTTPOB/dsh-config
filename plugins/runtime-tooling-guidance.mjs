@@ -10,6 +10,7 @@ export const DEFAULT_TEXT = {
   output: "Output only what the next decision needs. Keep errors, statuses, paths, and location evidence. Keep intermediate data inside the program rather than returning it in full. Don't repeat complete tool objects.",
   background: "Background jobs, agents you delegated to, and messages addressed to you all notify you; each notice starts your next turn. After starting such work, keep doing independent work. When only waiting remains, end your turn instead of polling, sleeping, or re-listing status. Check status yourself only for work nothing will report, such as a process you detached or an external CI run. Before the task ends, collect needed results and stop unrelated work.",
   child: "Send your report with `send_message` to your parent agent, the agent named in your delegation identity. If a message arrives while you are writing, it starts another turn, and a report left only in your final reply may never reach the parent. After sending, end with a one-line acknowledgement. Don't declare completion while your background work is still running.",
+  childBlocked: "Your approval policy is `never`: anything that needs approval, including a `sandbox_permissions` retry, is rejected without reaching anyone. When a sandbox denial, missing permission, missing tool, or other blocker stops part of your task, send your parent agent a `send_message` right away. Name what was blocked and what access or input would unblock it. Don't work around the restriction or silently drop that part; continue any independent work while you wait.",
   sdkMessage: "`send_message` is an SDK binding here: call it inside the program like any other tool, not as a direct tool call.",
   delegation: `## Delegation ownership
 
@@ -46,6 +47,13 @@ function canReport(ctx, agent) {
     && ctx.get("agents")?.get(agent.session.header.parentSession) !== undefined;
 }
 
+/** Read the agent's effective approval policy; delegated children are pinned to `never`. */
+function approvalPolicy(ctx, agent) {
+  const approval = ctx.get("approval");
+  if (!approval) return undefined;
+  return approval.overrideOf(agent.session) ?? approval.config.policy ?? "ask";
+}
+
 /** Inspect each fresh assembly and leave all other sections and schemas untouched. */
 export function apply(ctx, config) {
   ctx.effect(() => ctx.systemPrompt.section({
@@ -80,6 +88,7 @@ export function apply(ctx, config) {
     if (messaging?.agent && messaging.message && canReport(ctx, context.agent)) {
       selected.push(config.text.child);
       if (sdk) selected.push(config.text.sdkMessage);
+      if (approvalPolicy(ctx, context.agent) === "never") selected.push(config.text.childBlocked);
     }
     if (tool("subagent")) selected.push(config.text.delegation, config.text.models);
     const text = ["## Runtime tooling", ...selected].join("\n\n");

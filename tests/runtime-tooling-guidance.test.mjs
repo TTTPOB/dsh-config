@@ -29,7 +29,7 @@ test("parent reporting requires name-based messaging and follows the PTC SDK", a
     sessionProjections: { snapshot: () => ({ values: { subagent: { mode: "continuable", seq: 4 } } }) },
     ptcRuntime: { language: "typescript" },
   };
-  const text = { child: "fixture parent report", sdkMessage: "fixture SDK note" };
+  const text = { child: "fixture parent report", sdkMessage: "fixture SDK note", childBlocked: "fixture blocker report" };
   Plugin.apply({
     effect: callback => callback(),
     on: (_event, handler) => { hook = handler; },
@@ -48,6 +48,13 @@ test("parent reporting requires name-based messaging and follows the PTC SDK", a
   assert.ok(!native.includes(text.sdkMessage));
   assert.ok((await assemble(child, true)).endsWith(text.child + "\n\n" + text.sdkMessage));
   assert.ok(!(await assemble(undefined, true)).includes(text.child));
+  let override;
+  services.approval = { config: { policy: "ask" }, overrideOf: () => override };
+  assert.ok(!(await assemble(child, true)).includes(text.childBlocked));
+  override = "never";
+  assert.ok((await assemble(child, true)).endsWith(text.sdkMessage + "\n\n" + text.childBlocked));
+  assert.ok(!(await assemble(undefined, true)).includes(text.childBlocked));
+  delete services.approval;
   properties = { agent_id: properties.agent, message: properties.message };
   assert.ok(!(await assemble(child, true)).includes(text.child));
 });
