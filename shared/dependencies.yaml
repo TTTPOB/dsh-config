@@ -11,11 +11,11 @@ verifiedCompatibility:
   "@deepseek-ai/dsh-session-persistence-jsonl@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-session-query@0.2.2-rc.5-fork5": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-session-query-sqlite@0.2.2-rc.5-fork5": ["0.2.2-rc.5"]
-  "@deepseek-ai/dsh-subagent@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
+  "@deepseek-ai/dsh-subagent@0.2.2-rc.5-fork2": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-cordis@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-executor-ptc@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-subagent-control@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
-  "@deepseek-ai/dsh-tool-subagent@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
+  "@deepseek-ai/dsh-tool-subagent@0.2.2-rc.5-fork2": ["0.2.2-rc.5"]
 allowBuilds:
   esbuild: true
   koffi: true
@@ -30,8 +30,8 @@ packages:
   - package: "@deepseek-ai/dsh-tool-subagent"
     scope: global-override
     policy: release
-    version: 0.2.2-rc.5-fork1
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork3/deepseek-ai-dsh-tool-subagent-0.2.2-rc.5-fork1.tgz
+    version: 0.2.2-rc.5-fork2
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork11/deepseek-ai-dsh-tool-subagent-0.2.2-rc.5-fork2.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session"
     scope: global-override
@@ -158,8 +158,8 @@ packages:
   - package: "@deepseek-ai/dsh-subagent"
     scope: global-override
     policy: release
-    version: 0.2.2-rc.5-fork1
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork3/deepseek-ai-dsh-subagent-0.2.2-rc.5-fork1.tgz
+    version: 0.2.2-rc.5-fork2
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork11/deepseek-ai-dsh-subagent-0.2.2-rc.5-fork2.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-agent"
     scope: global-override
