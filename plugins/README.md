@@ -9,6 +9,10 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 两个 Office 插件的 TypeScript 源码都在 [plugins-src](<../plugins-src/README.md>)；修改后运行 `pnpm build:word` 或 `pnpm build:powerpoint`，部署和打包读取已提交的 [word.mjs](<word.mjs>) 与 [powerpoint.mjs](<powerpoint.mjs>)。Word skill 由私有 helper 目录提供，公开模块不含正文；PowerPoint skill 在构建时嵌入 powerpoint.mjs。
 
+## Qwen 工具调用兼容
+
+[run-code-description-default.mjs](<run-code-description-default.mjs>) 在 Qwen 模型完成 `run_code` 调用时，将缺失或无效的 `description` 补为 `[placeholder]`。其他模型、增量事件和无法解析为 JSON 对象的参数保持原样；执行器仍负责工具校验。
+
 ## 运行时工具指引
 
 [runtime-tooling-guidance.mjs](<runtime-tooling-guidance.mjs>) 根据当前工具模式、可见工具、PTC 语言和子代理身份注册适用章节，使用 `interpolate: false`。`config: {}` 使用模块内默认文案；`config.text` 对象可分别覆盖 `native`、`typescript`、`python`、`grep`、`output`、`background`、`child`、`sdkMessage`、`childBlocked`、`delegation`、`models`。`config.text.modelNotes` 没有公共默认值，用于只在部分机器上存在的子代理路由（例如本地小模型）：机器在 `localPlugins` 中用同一 id 声明本插件并设置该键，内容接在 `models` 之后。工具 schema 和运行时权限仍决定实际可调用能力。

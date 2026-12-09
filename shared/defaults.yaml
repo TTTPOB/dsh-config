@@ -22,6 +22,9 @@ localPlugins:
   - id: stream-loop-guard
     module: stream-loop-guard.mjs
     config: {}
+  - id: run-code-description-default
+    module: run-code-description-default.mjs
+    config: {}
   - id: agy-interrupt-guard
     module: agy-interrupt-guard.mjs
     config: {}
