@@ -143,4 +143,5 @@ Don't design for or report symlink-related problems (a configured path, or a fil
 - Per-directory project instructions (`AGENTS.md`, `CLAUDE.md`) and local overlays (`AGENTS.local.md`, `CLAUDE.local.md`) load walking upward from the session cwd to the project root. Keep standing orders in the user-global file and project-specific rules in the project files.
 - Profile composition lives under `~/.dsh/profiles/<profile>/`; apply local changes in `cordis.patch.yml`, not in generated `cordis.yml` or bundle packages.
 - Do not edit harness state under `$DSH_HOME/sessions` or `$DSH_HOME/storages`.
+- A subagent started with a `cwd` outside its parent's directory, such as a separate Git worktree, runs on that directory's own workspace configuration: its `.dsh/` files and `.envrc`, not the parent's. When the child needs the parent's configuration, copy it into that directory or write the configuration with relative paths so it works from either location.
 [[ fragment -]]
