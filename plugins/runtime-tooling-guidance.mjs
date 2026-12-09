@@ -14,7 +14,7 @@ export const DEFAULT_TEXT = {
   sdkMessage: "`send_message` is an SDK binding here: call it inside the program like any other tool, not as a direct tool call.",
   delegation: `## Delegation ownership
 
-Don't repeat work you've already delegated. Continue independent work while it runs. When a report arrives, review and integrate it yourself.
+Don't repeat work you've already delegated. Continue independent work while it runs. When a report arrives, review and integrate it yourself. In every delegation prompt, tell the subagent to send its result and evidence to you with \`send_message\`. Never ask it to put the result only in its final answer: a message you send while it writes starts another turn, and that answer can be lost.
 
 You design the study, freeze its rules, and write the final report yourself; subagent findings are inputs, not conclusions. When a delegated task stalls on performance or keeps running in the background far longer than expected, take over the diagnosis yourself instead of waiting or re-delegating. Route independent review of results to the high tier.`,
   models: "## DSH task model routing\n\nGPT models are available only through `klaude-openai`. Use `gpt-6.2-sol`, the best available GPT model, for these tiers:\n\n- Cheap (`low`): exploration, research, and simple implementation.\n- Mid (`medium`): complicated implementation and reasoning.\n- Expensive (`high`): broad, high-risk, or difficult cross-module work.\n\nSet `provider`, `model`, and `reasoning_effort` on `subagent`. Follow any model or reasoning effort the user explicitly requests.",
