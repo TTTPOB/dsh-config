@@ -73,6 +73,11 @@
 - insert:
     - id: secret-redact
       name: dsh-secret-redact
+      config:
+        # Statistical detection is effectively off: candidates shorter than minLength are never scored.
+        # Vendor formats, field/app rules and known-value propagation stay active.
+        statistical:
+          minLength: 100000
 - id: llm-pi-ai
   config:
     providers:
