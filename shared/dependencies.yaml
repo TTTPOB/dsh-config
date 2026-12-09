@@ -4,14 +4,14 @@ schemaVersion: 2
 retiredGlobalOverrides:
   - "@earendil-works/pi-ai"
 verifiedCompatibility:
-  "@deepseek-ai/dsh-agent-preset-registry@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
+  "@deepseek-ai/dsh-agent-preset-registry@0.2.2-rc.5-fork2": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-agent@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-host-frontend-static@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-ptc-runtime-node@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-session-persistence-jsonl@0.2.2-rc.5-fork2": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-session-query@0.2.2-rc.5-fork6": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-session-query-sqlite@0.2.2-rc.5-fork6": ["0.2.2-rc.5"]
-  "@deepseek-ai/dsh-subagent@0.2.2-rc.5-fork3": ["0.2.2-rc.5"]
+  "@deepseek-ai/dsh-subagent@0.2.2-rc.5-fork4": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-cordis@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-executor-ptc@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
   "@deepseek-ai/dsh-tool-subagent-control@0.2.2-rc.5-fork1": ["0.2.2-rc.5"]
@@ -158,8 +158,8 @@ packages:
   - package: "@deepseek-ai/dsh-subagent"
     scope: global-override
     policy: release
-    version: 0.2.2-rc.5-fork3
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork13/deepseek-ai-dsh-subagent-0.2.2-rc.5-fork3.tgz
+    version: 0.2.2-rc.5-fork4
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork14/deepseek-ai-dsh-subagent-0.2.2-rc.5-fork4.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-agent"
     scope: global-override
@@ -176,8 +176,8 @@ packages:
   - package: "@deepseek-ai/dsh-agent-preset-registry"
     scope: global-override
     policy: release
-    version: 0.2.2-rc.5-fork1
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork2/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.5-fork1.tgz
+    version: 0.2.2-rc.5-fork2
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.2.2-rc.5-fork14/deepseek-ai-dsh-agent-preset-registry-0.2.2-rc.5-fork2.tgz
     resetSelectors: true
   - package: "@nagi-ovo/dsh-visualize"
     scope: profile
