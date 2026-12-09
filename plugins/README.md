@@ -189,7 +189,7 @@ server、nas 使用各自的机器名；这些命令只检查本地输入，不�
 
 [ptc-string-guidance.mjs](ptc-string-guidance.mjs) 注册独立的 `dsh-config:ptc-string-guidance` 章节，排在 SDK 后，使用 `interpolate: false`。仅当当前组装具有非空 `tools:sdk` 且运行时语言为 TypeScript 时保留；Native 和 Python 不输出。它不替换 SDK、不修改工具描述、可见性或执行权限；`edit` 和 `send_message` 保持原有 PTC 路径。
 
-默认指引只有两条规则：多行或含引号、反斜杠、反引号的文本使用原始文本字面量；shell 脚本通过带引号的 stdin heredoc 或先写文件传入，不能在 ssh／python -c 中嵌套脚本。三个 Wrong／Right 示例分别覆盖 write、edit 和远程 Python，Markdown 围栏示例展示四反引号分隔符。原始文本以 `@` 加 N≥2 个反引号开头，以最大连续长度恰为 N 的反引号结束；内容不转义、不插值，开头紧随的一次换行被移除。必须先发布并安装 lexer-aware Node PTC 运行时，再部署本指引和下述提醒插件。
+默认指引包含三条规则：多行或含引号、反斜杠、反引号的文本使用至少四反引号的原始文本字面量并以等长反引号闭合；避开三类常见误用（禁止在开头反引号后加语言标签、正文以反引号结尾时闭合前先换行、正文中的短反引号直接原样保留而不用 `` \` `` 或 `\x00`/`\u0000` 替换）；shell 脚本通过带引号的 stdin heredoc 或先写文件传入，不能在 ssh／python -c 中嵌套脚本。三个 Wrong／Right 示例分别覆盖 write、edit 和远程 Python，Markdown 围栏示例展示四反引号分隔符。原始文本以 `@` 加 N≥2 个反引号开头，以最大连续长度恰为 N 的反引号结束；内容不转义、不插值，开头紧随的一次换行被移除。必须先发布并安装 lexer-aware Node PTC 运行时，再部署本指引和下述提醒插件。
 
 部署见[安装指南](<../docs/install.md#本地-esm-插件>)，声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)。已有和后续 Agent 按各自组装结果判断。可通过 `config.text` 整体替换默认指引；不接受空白文本或未知配置键。
 
@@ -205,9 +205,9 @@ server、nas 使用各自的机器名；这些命令只检查本地输入，不�
 
 检测使用内嵌的 MIT js-tokens 9.0.1 原版源码，先以等长、保留换行的占位符屏蔽已有原始文本，再检查五类写法：引号字符串中至少两次换行转义；长度超过 80 的引号字符串含转义引号；模板中转义反引号或插值起始符；纯字符串数组接换行 join；String.raw。引号字符串的换行转义和换行 join 仅在解码结果去除所有行终止符后达到 `minNewlineTextLength` 时命中；无法解码时按对应源码长度判断。注释、正则和普通字符串中的原始文本起始序列不当作原始文本。检测是建议性的，误报／漏报只影响是否提醒。
 
-成功且命中时，提醒明确说“已经成功，不要重跑”，报告首个命中的行号；可可靠解码时，把实际值重排为原始文本，最多展示前三行／300 字符并标明省略，分隔符长于值中最长反引号段。其余命中只追加数量。失败若命中复杂文本，或错误是 SyntaxError、Unterminated raw string literal、包含 Location (JavaScript parse 的 strip 错误，则追加单行改写建议；有命中时附行号和最多 80 字符片段。其他失败不提醒。
+成功且命中时，提醒明确说“已经成功，不要重跑”，报告首个命中的行号；可可靠解码时，把实际值重排为原始文本，最多展示前三行／300 字符并标明省略，分隔符长于值中最长反引号段。其余命中只追加数量。失败时分两条路径：错误为 `Unterminated raw string literal`，或语法错误（`SyntaxError`／`Location (JavaScript parse`）且代码本身已包含原始文本起始序列（`@` 紧接反引号，排除注释、正则与普通字符串）时，发送 `rawFailureText` 语法排错提示；否则若命中复杂文本或存在语法错误，则追加单行 `failureText` 改写建议（有命中时附行号和最多 80 字符片段）。其他失败不提醒。
 
-`config: {}` 可用。配置字段：`enabled`（默认 true）、`newlineEscapeThreshold`（默认 2）、`minNewlineTextLength`（默认 24）、`escapedQuoteLengthThreshold`（默认 80）；文本可分别覆盖 `successText`、`suggestionText`、`failureText`、`moreText`，均须非空。阈值须为正的安全整数，未知配置键被拒绝。声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)，只在 home 挂载一次。部署顺序：先发布并安装 lexer-aware 运行时，再沿现有 localPlugins 显式部署流程安装两个插件；本仓库示例不自动更新真实安装。
+`config: {}` 可用。配置字段：`enabled`（默认 true）、`newlineEscapeThreshold`（默认 2）、`minNewlineTextLength`（默认 24）、`escapedQuoteLengthThreshold`（默认 80）；文本可分别覆盖 `successText`、`suggestionText`、`failureText`、`rawFailureText`、`moreText`，均须非空。阈值须为正的安全整数，未知配置键被拒绝。声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)，只在 home 挂载一次。部署顺序：先发布并安装 lexer-aware 运行时，再沿现有 localPlugins 显式部署流程安装两个插件；本仓库示例不自动更新真实安装。
 
 插件没有冷却、限流或跨调用状态，每个符合条件的调用增加一条短 user 消息及对应输入 token；成功预览有长度限制，不把提醒写入固定系统提示词。重复命中会继续增加会话文本。卸载时 Cordis 清理监听器。
 

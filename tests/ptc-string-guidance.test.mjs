@@ -49,18 +49,27 @@ test("installed Loader preserves tools and SDK, gates scopes and language, and d
   const { default: SystemPrompt, renderPrompt } = await load(persona, "@deepseek-ai/dsh-system-prompt");
   const { createScope } = await load(persona, "@deepseek-ai/dsh-scope");
   const { default: Tools, defineTool } = await load(runtime, "@deepseek-ai/dsh-tools");
-  const toolResolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tools"));
-  const { PtcRuntime } = await load(toolResolver, "@deepseek-ai/dsh-ptc-runtime");
+  const ptcResolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc"));
+  const { PtcRuntime } = await load(ptcResolver, "@deepseek-ai/dsh-ptc-runtime");
+  const NativeExecutor = pathToFileURL(runtime.resolve("@deepseek-ai/dsh-tool-executor-native")).href;
+  const PtcExecutor = pathToFileURL(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc")).href;
   class AssemblyRuntime extends PtcRuntime {
     language = "typescript";
     isolation = "test";
     run() { throw new Error("Assembly tests must not execute code"); }
   }
+  const dir = temporary(t);
+  async function mountExecutor(context, module, filename) {
+    const file = join(dir, filename);
+    writeFileSync(file, JSON.stringify([{ id: "fixture-executor", name: module }]));
+    return context.plugin(Include, { path: pathToFileURL(file).href });
+  }
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(Loader);
   await ctx.plugin(SystemPrompt, {});
-  await ctx.plugin(Tools, { mode: "native" });
+  await ctx.plugin(Tools);
+  await mountExecutor(ctx, NativeExecutor, "native.yml");
   await ctx.plugin(AssemblyRuntime);
   for (const name of ["edit", "send_message"]) {
     ctx.tools.register(defineTool({
@@ -72,9 +81,8 @@ test("installed Loader preserves tools and SDK, gates scopes and language, and d
   const ptc = { agent: "ptc" }, native = { agent: "native" };
   let scope;
   await ctx.plugin(Object.assign(inner => { scope = createScope(inner, ptc); }, { inject: ["tools", "systemPrompt"] }));
-  scope.ctx.tools.presentAs("ptc");
+  await mountExecutor(scope.ctx, PtcExecutor, "ptc.yml");
   const before = await ctx.systemPrompt.assemble({ scope: ptc });
-  const dir = temporary(t);
   const modulePath = join(dir, "ptc-string-guidance.mjs");
   copyFileSync(join(root, "plugins/ptc-string-guidance.mjs"), modulePath);
   const yaml = join(dir, "cordis.yml");

@@ -24,8 +24,9 @@ const failure = text => ({ isError: true, error: { message: text }, content: [{ 
 test("configuration defaults and validation", () => {
   assert.deepEqual(defaults, Plugin.DEFAULTS);
   const validate = Plugin.Config["~standard"].validate;
-  for (const input of [null, [], { unknown: true }, { enabled: 1 }, { newlineEscapeThreshold: 0 }, { escapedQuoteLengthThreshold: 1.5 }, { successText: " " }]) assert.ok(validate(input).issues);
-  assert.equal(validate({ enabled: false, failureText: "custom" }).value.failureText, "custom");
+  for (const input of [null, [], { unknown: true }, { enabled: 1 }, { newlineEscapeThreshold: 0 }, { escapedQuoteLengthThreshold: 1.5 }, { successText: " " }, { rawFailureText: "  " }]) assert.ok(validate(input).issues);
+  assert.equal(validate({ enabled: false, failureText: "custom", rawFailureText: "custom-raw" }).value.failureText, "custom");
+  assert.equal(validate({ rawFailureText: "custom-raw" }).value.rawFailureText, "custom-raw");
   assert.equal(Plugin.detectComplexText(complex, { ...defaults, newlineEscapeThreshold: 3 }).length, 0);
   assert.equal(Plugin.detectComplexText('"a\\\"b"', { ...defaults, escapedQuoteLengthThreshold: 3 }).length, 1);
 });
@@ -150,11 +151,57 @@ test("success preserves accept/block decisions and contexts, adds valid fresh me
   }
 });
 
-test("failure syntax formats trigger; unrelated failures only trigger for complex code", async () => {
-  for (const text of ['SyntaxError: Unexpected token', 'SyntaxError at 2:4: Unexpected token', 'code run failed (exception): SyntaxError at 2:4: Unexpected token', 'Unterminated raw string literal', 'strip error\nLocation (JavaScript parse, approximate):\nline']) {
+test("detects raw literal attempts only in code positions", () => {
+  for (const code of [
+    "const s = @````hello````;",
+    "const s = @``hello``;",
+    "const s = @`single`;",
+    "await tools.write({ content: @````\nunterminated",
+  ]) {
+    assert.equal(Plugin.hasRawLiteralAttempt(code), true, code);
+  }
+  for (const code of [
+    "return 1;",
+    'const s = "@````hello````";',
+    "const s = '@``';",
+    "// @````comment````\nreturn 1;",
+    "/* @````block```` */ return 1;",
+    "const r = /@``/;",
+    "@decorator class A {}",
+  ]) {
+    assert.equal(Plugin.hasRawLiteralAttempt(code), false, code);
+  }
+});
+
+test("failure syntax formats trigger; raw failures route to rawFailureText and unrelated failures only trigger for complex code", async () => {
+  for (const text of ['SyntaxError: Unexpected token', 'SyntaxError at 2:4: Unexpected token', 'code run failed (exception): SyntaxError at 2:4: Unexpected token', 'strip error\nLocation (JavaScript parse, approximate):\nline']) {
     const result = await listener()(exec('return 1;'), failure(text), async () => ({ kind: "accept" }));
     assert.equal(result.additionalContexts[0].content[0].text, defaults.failureText);
   }
+  const unterminated = await listener()(exec(complex + "\nconst x = @````unfinished"), failure("SyntaxError at 2:11: Unterminated raw string literal; close it with exactly 4 backticks."), async () => ({ kind: "accept" }));
+  assert.equal(unterminated.additionalContexts[0].content[0].text, defaults.rawFailureText);
+  assert.equal(unterminated.additionalContexts[0].content[0].text.includes("\n"), false);
+
+  for (const [code, err] of [
+    ["await tools.write({ content: @````\nbody\nEOF`` });", "SyntaxError at 3:1: Expected ',', got 'export'"],
+    ["const x = @`import { a } from 'b';`;", "SyntaxError at 1:11: Expected ident"],
+    ["const x = @````trailing`````;", "strip error\nLocation (JavaScript parse, approximate):\nline"],
+  ]) {
+    const result = await listener()(exec(code), failure(err), async () => ({ kind: "accept" }));
+    assert.equal(result.additionalContexts[0].content[0].text, defaults.rawFailureText, code);
+  }
+
+  // Raw-looking text inside a string literal or comment does not switch a non-raw syntax error to rawFailureText.
+  for (const code of ['const s = "@````"; (', "// @````\n("]) {
+    const result = await listener()(exec(code), failure("SyntaxError: Unexpected end of input"), async () => ({ kind: "accept" }));
+    assert.equal(result.additionalContexts[0].content[0].text, defaults.failureText, code);
+  }
+
+  // Runtime errors with an unrelated raw literal still point at the remaining complex escaped string.
+  const runtimeMixed = await listener()(exec("const ok = @````ok````;\n" + complex), failure("ENOENT"), async () => ({ kind: "accept" }));
+  assert.ok(runtimeMixed.additionalContexts[0].content[0].text.startsWith(defaults.failureText));
+  assert.match(runtimeMixed.additionalContexts[0].content[0].text, /Line 2: /);
+
   for (const text of ["Timeout", "ENOENT", "Missing file"]) {
     const downstream = { kind: "accept" };
     assert.equal(await listener()(exec("return 1;"), failure(text), async () => downstream), downstream);
@@ -162,8 +209,10 @@ test("failure syntax formats trigger; unrelated failures only trigger for comple
     assert.match(result.additionalContexts[0].content[0].text, /Line 1: /);
     assert.equal(result.additionalContexts[0].content[0].text.includes("\n"), false);
   }
-  const custom = await listener({ ...defaults, failureText: "custom" })(exec("return 1;"), failure("SyntaxError"), async () => ({ kind: "accept" }));
+  const custom = await listener({ ...defaults, failureText: "custom", rawFailureText: "custom-raw" })(exec("return 1;"), failure("SyntaxError"), async () => ({ kind: "accept" }));
   assert.equal(custom.additionalContexts[0].content[0].text, "custom");
+  const customRaw = await listener({ ...defaults, failureText: "custom", rawFailureText: "custom-raw" })(exec("const x = @````bad``;"), failure("SyntaxError at 1:11: Unterminated raw string literal"), async () => ({ kind: "accept" }));
+  assert.equal(customRaw.additionalContexts[0].content[0].text, "custom-raw");
 });
 
 test("installed Loader registers and disposes hook; built-in root run_code executes once", { skip: !process.env.DSH_CLI_PACKAGE }, async t => {
@@ -179,33 +228,48 @@ test("installed Loader registers and disposes hook; built-in root run_code execu
   const persona = createRequire(runtime.resolve("@deepseek-ai/dsh-persona"));
   const { default: SystemPrompt } = await import(pathToFileURL(persona.resolve("@deepseek-ai/dsh-system-prompt")).href);
   await ctx.plugin(SystemPrompt, {});
-  const toolResolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tools"));
-  const { PtcRuntime } = await import(pathToFileURL(toolResolver.resolve("@deepseek-ai/dsh-ptc-runtime")).href);
+  const ptcResolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc"));
+  const { PtcRuntime } = await import(pathToFileURL(ptcResolver.resolve("@deepseek-ai/dsh-ptc-runtime")).href);
+  const PtcExecutor = pathToFileURL(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc")).href;
   let executions = 0;
+  let nextOutcome = { logs: [], value: "fixture" };
   class FixtureRuntime extends PtcRuntime {
     language = "typescript";
     isolation = "test";
     resolve(request) { return { ...request, cwd: process.cwd(), timeoutMs: null }; }
-    async run(spec) { assert.equal(spec.program, complex); executions++; return { logs: [], value: "fixture" }; }
+    async run(_spec) { executions++; return nextOutcome; }
   }
-  await ctx.plugin(FixtureRuntime);
-  await ctx.plugin(Tools, { mode: "ptc" });
   const dir = mkdtempSync(join(tmpdir(), "ptc-reminder-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  await ctx.plugin(FixtureRuntime);
+  await ctx.plugin(Tools);
+  const executorYaml = join(dir, "ptc.yml");
+  writeFileSync(executorYaml, JSON.stringify([{ id: "fixture-executor", name: PtcExecutor }]));
+  await ctx.plugin(Include, { path: pathToFileURL(executorYaml).href });
   const modulePath = join(dir, "ptc-raw-text-reminder.mjs");
   copyFileSync(new URL("../plugins/ptc-raw-text-reminder.mjs", import.meta.url), modulePath);
   const yaml = join(dir, "cordis.yml");
   writeFileSync(yaml, JSON.stringify([{ id: Plugin.name, name: pathToFileURL(modulePath).href, config: {} }]));
   const mounted = await ctx.plugin(Include, { path: pathToFileURL(yaml).href });
-  const run = parent => ctx.tools.execute({ ...exec(complex), arguments: { code: complex, description: "Fixture execution" }, callId: "fixture-call", signal: new AbortController().signal, ...(parent === undefined ? {} : { parent }) });
-  const result = await run();
-  assert.equal(result.isError, false);
-  assert.deepEqual(result.value, { logs: [], result: "fixture" });
-  assert.equal(result.additionalContexts.length, 1);
-  assert.ok(result.additionalContexts[0].content[0].text.includes("do not rerun it"));
+  const run = code => ctx.tools.execute({
+    calls: [{ type: "tool-call", id: "fixture-call", name: "run_code", arguments: JSON.stringify({ code, description: "Fixture execution" }) }],
+    signal: new AbortController().signal,
+  });
+  const batch = await run(complex);
+  assert.equal(batch.results[0].result.isError, false);
+  assert.deepEqual(batch.results[0].result.value, { logs: [], result: "fixture" });
+  assert.equal(batch.additionalContexts.length, 1);
+  assert.ok(batch.additionalContexts[0].content[0].text.includes("do not rerun it"));
   assert.equal(executions, 1);
-  assert.equal((await run(Symbol("nested"))).additionalContexts, undefined);
+
+  nextOutcome = { logs: [], error: { kind: "exception", message: "SyntaxError at 1:11: Unterminated raw string literal; close it with exactly 4 backticks." } };
+  const rawFailed = await run("const x = @````unfinished");
+  assert.equal(rawFailed.results[0].result.isError, true);
+  assert.equal(rawFailed.additionalContexts[0].content[0].text, defaults.rawFailureText);
+  assert.equal(executions, 2);
+
+  nextOutcome = { logs: [], value: "fixture" };
   await mounted.dispose();
-  assert.equal((await run()).additionalContexts, undefined);
+  assert.equal((await run(complex)).additionalContexts.length, 0);
   assert.equal(executions, 3);
 });

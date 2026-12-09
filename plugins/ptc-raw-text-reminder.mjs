@@ -436,7 +436,8 @@ export const DEFAULTS = {
   escapedQuoteLengthThreshold: 80,
   successText: "This run_code call succeeded; do not rerun it.",
   suggestionText: "builds text with escapes. Next time write it as a raw text literal:",
-  failureText: "Rewrite strings with quotes or newlines as @````…````.",
+  failureText: "Rewrite strings with quotes or newlines as @````…```` (no language tag after the opening backticks; match the exact closing backtick count).",
+  rawFailureText: "Check your raw text literal syntax: open with @ and close with the exact same backtick count (at least 4, wider than any backtick run inside; never close with quotes), do not put a language tag after the opening backticks, and put a newline before closing if the text ends with a backtick.",
   moreText: "additional hits.",
 };
 
@@ -451,7 +452,7 @@ export const Config = {
       const value = { ...DEFAULTS, ...input };
       if (typeof value.enabled !== "boolean"
         || ["newlineEscapeThreshold", "minNewlineTextLength", "escapedQuoteLengthThreshold"].some(key => !Number.isSafeInteger(value[key]) || value[key] < 1)
-        || ["successText", "suggestionText", "failureText", "moreText"].some(key => typeof value[key] !== "string" || !value[key].trim())) {
+        || ["successText", "suggestionText", "failureText", "rawFailureText", "moreText"].some(key => typeof value[key] !== "string" || !value[key].trim())) {
         return { issues: [{ message: "Expected boolean enabled, positive integer thresholds and nonempty texts" }] };
       }
       return { value };
@@ -466,6 +467,11 @@ function tokensWithOffsets(code) {
     offset += token.value.length;
     return item;
   });
+}
+
+/** Detect raw literal openings (@ followed by one or more backticks) in code, not comments, regexes or strings. */
+export function hasRawLiteralAttempt(code) {
+  return tokensWithOffsets(code).some(token => token.value === "@" && /^@`+/.test(code.slice(token.start)));
 }
 
 /** Mask only raw openings in code, not in comments, regexes or quoted text. */
@@ -581,9 +587,12 @@ export function apply(ctx, config) {
     let text;
     if (result.isError) {
       const error = errorText(result);
-      if (!hits.length && !/(?:^SyntaxError\b|SyntaxError at \d+:\d+:)/m.test(error) && !error.includes("Unterminated raw string literal") && !error.includes("Location (JavaScript parse")) return downstream;
-      text = config.failureText;
-      if (hits.length) text += " Line " + hits[0].line + ": " + hits[0].snippet.replace(/\s+/g, " ").slice(0, 80);
+      const isUnterminatedRaw = error.includes("Unterminated raw string literal");
+      const isSyntaxError = /(?:^SyntaxError\b|SyntaxError at \d+:\d+:)/m.test(error) || error.includes("Location (JavaScript parse");
+      if (!hits.length && !isSyntaxError && !isUnterminatedRaw) return downstream;
+      const rawFailure = isUnterminatedRaw || (isSyntaxError && hasRawLiteralAttempt(exec.arguments.code));
+      text = rawFailure ? config.rawFailureText : config.failureText;
+      if (!rawFailure && hits.length) text += " Line " + hits[0].line + ": " + hits[0].snippet.replace(/\s+/g, " ").slice(0, 80);
     } else {
       if (!hits.length) return downstream;
       text = config.successText + " Line " + hits[0].line + " " + config.suggestionText;
