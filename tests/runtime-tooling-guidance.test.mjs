@@ -15,8 +15,9 @@ test("validates only supported literal wording overrides", () => {
     const text = { [key]: "{{literal}}" };
     assert.equal(validate({ text }).value.text[key], text[key]);
   }
+  assert.equal(validate({ text: { modelNotes: "machine route" } }).value.text.modelNotes, "machine route");
   for (const input of [null, [], { text: null }, { text: "x" }, { text: { typo: "x" } },
-    { text: { native: " " } }, { text: { child: 1 } }, { rules: [] }]) assert.ok(validate(input).issues);
+    { text: { native: " " } }, { text: { child: 1 } }, { text: { modelNotes: " " } }, { rules: [] }]) assert.ok(validate(input).issues);
 });
 
 test("parent reporting requires name-based messaging and follows the PTC SDK", async () => {
@@ -88,7 +89,7 @@ test("grep wording follows scoped visibility in Native and PTC", async () => {
 });
 
 test("delegation and model routing overrides follow subagent visibility", async () => {
-  const text = { delegation: "Fixture delegation", models: "Fixture model routing" };
+  const text = { delegation: "Fixture delegation", models: "Fixture model routing", modelNotes: "Fixture local route" };
   let hook, section;
   Plugin.apply({
     effect: callback => callback(),
@@ -105,14 +106,31 @@ test("delegation and model routing overrides follow subagent visibility", async 
     const guidance = result.sections.find(row => row.name === Plugin.SECTION)?.text ?? "";
     for (const [key, override] of Object.entries(text)) {
       assert.equal(guidance.includes(override), expected.includes(key), `${key}: ${mode} / ${tools}`);
-      assert.ok(!guidance.includes(Plugin.DEFAULT_TEXT[key]), `${key} default must not leak into an override`);
+      if (Object.hasOwn(Plugin.DEFAULT_TEXT, key)) {
+        assert.ok(!guidance.includes(Plugin.DEFAULT_TEXT[key]), `${key} default must not leak into an override`);
+      }
     }
+    return guidance;
   }
   for (const mode of ["native", "sdk"]) {
-    await selected(mode, ["subagent"], ["delegation", "models"]);
+    const guidance = await selected(mode, ["subagent"], ["delegation", "models", "modelNotes"]);
+    assert.ok(guidance.endsWith(text.models + "\n\n" + text.modelNotes), "machine notes follow the shared routing");
     await selected(mode, ["subagent_fork", "list_subagent_models"], []);
   }
   await selected("ptc-without-sdk", ["subagent"], []);
+});
+
+test("model routing ends with the shared default when a machine has no notes", async () => {
+  let hook, section;
+  Plugin.apply({
+    effect: callback => callback(),
+    on: (_event, handler) => { hook = handler; },
+    systemPrompt: { getSectionOrder: () => 0, section: value => { section = value; } },
+    tools: { schemas: () => [{ name: "subagent" }] },
+    get: () => undefined,
+  }, Plugin.Config["~standard"].validate({}).value);
+  const result = await hook({}, {}, async () => ({ sections: [section] }));
+  assert.ok(result.sections.find(row => row.name === Plugin.SECTION).text.endsWith(Plugin.DEFAULT_TEXT.models));
 });
 
 test("installed Loader selects fresh runtime capabilities without changing tools or SDK", {

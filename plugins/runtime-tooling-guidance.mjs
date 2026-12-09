@@ -20,6 +20,9 @@ You design the study, freeze its rules, and write the final report yourself; sub
   models: "## DSH task model routing\n\nGPT models are available only through `klaude-openai`. Use `gpt-6.2-sol`, the best available GPT model, for these tiers:\n\n- Cheap (`low`): exploration, research, and simple implementation.\n- Mid (`medium`): complicated implementation and reasoning.\n- Expensive (`high`): broad, high-risk, or difficult cross-module work.\n\nSet `provider`, `model`, and `reasoning_effort` on `subagent`. Follow any model or reasoning effort the user explicitly requests.",
 };
 
+/** Machine-specific wording without a public default, e.g. notes on routes only some machines have. */
+export const OPTIONAL_TEXT = ["modelNotes"];
+
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** Keep deployment-owned wording separate from the fixed capability conditions. */
@@ -30,9 +33,11 @@ export const Config = {
     validate(input) {
       if (!object(input) || Object.keys(input).some(key => key !== "text")
         || (input.text !== undefined && (!object(input.text)
-          || Object.entries(input.text).some(([key, value]) => !Object.hasOwn(DEFAULT_TEXT, key)
+          || Object.entries(input.text).some(([key, value]) =>
+            (!Object.hasOwn(DEFAULT_TEXT, key) && !OPTIONAL_TEXT.includes(key))
             || typeof value !== "string" || !value.trim())))) {
-        return { issues: [{ message: "Expected optional text overrides for " + Object.keys(DEFAULT_TEXT).join(", ") }] };
+        return { issues: [{ message: "Expected optional text overrides for "
+          + [...Object.keys(DEFAULT_TEXT), ...OPTIONAL_TEXT].join(", ") }] };
       }
       return { value: { text: { ...DEFAULT_TEXT, ...input.text } } };
     },
@@ -90,7 +95,10 @@ export function apply(ctx, config) {
       if (sdk) selected.push(config.text.sdkMessage);
       if (approvalPolicy(ctx, context.agent) === "never") selected.push(config.text.childBlocked);
     }
-    if (tool("subagent")) selected.push(config.text.delegation, config.text.models);
+    if (tool("subagent")) {
+      selected.push(config.text.delegation, config.text.models);
+      if (config.text.modelNotes) selected.push(config.text.modelNotes);
+    }
     const text = ["## Runtime tooling", ...selected].join("\n\n");
     return { ...assembled, sections: assembled.sections.flatMap(section => section.name !== SECTION
       ? [section] : selected.length ? [{ ...section, text }] : []) };

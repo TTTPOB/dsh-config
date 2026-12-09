@@ -11,7 +11,7 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 ## 运行时工具指引
 
-[runtime-tooling-guidance.mjs](<runtime-tooling-guidance.mjs>) 根据当前工具模式、可见工具、PTC 语言和子代理身份注册适用章节，使用 `interpolate: false`。`config: {}` 使用模块内默认文案；`config.text` 对象可分别覆盖 `native`、`typescript`、`python`、`grep`、`output`、`background`、`child`、`sdkMessage`、`childBlocked`、`delegation`、`models`。工具 schema 和运行时权限仍决定实际可调用能力。
+[runtime-tooling-guidance.mjs](<runtime-tooling-guidance.mjs>) 根据当前工具模式、可见工具、PTC 语言和子代理身份注册适用章节，使用 `interpolate: false`。`config: {}` 使用模块内默认文案；`config.text` 对象可分别覆盖 `native`、`typescript`、`python`、`grep`、`output`、`background`、`child`、`sdkMessage`、`childBlocked`、`delegation`、`models`。`config.text.modelNotes` 没有公共默认值，用于只在部分机器上存在的子代理路由（例如本地小模型）：机器在 `localPlugins` 中用同一 id 声明本插件并设置该键，内容接在 `models` 之后。工具 schema 和运行时权限仍决定实际可调用能力。
 
 `grep` 提示仅在当前可见的工具含 `grep.pattern` 时加入：11 月 11–21 日的三机审计中，ripgrep 拒绝了 152 次调用，其中 132 次报分组未闭合，因此提示重点说明字面元字符的转义。
 
@@ -25,6 +25,7 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 | `childBlocked` | 已选中 `child`，且当前会话的审批策略为 `never` | 需要审批的操作会被直接拒绝；遇到沙箱拒绝、缺权限、缺工具等阻塞时立刻 `send_message` 告诉父代理被挡住的内容和解除所需条件，不绕过、不静默放弃 |
 | `delegation` | 可见 `subagent` | 委派后继续独立工作，由自己诊断阻塞并整合结果 |
 | `models` | 可见 `subagent` | 按任务复杂度选择 DSH 子代理模型与推理档位，优先遵循用户指定 |
+| `modelNotes` | 可见 `subagent`，且机器配置了该键 | 本机独有路由的用途与派发要求 |
 
 **为什么先发消息再简短确认：** rc.5 本地子代理等 Agent 活动和待处理输入都结束后才关闭接纳，自动送达的是最后一轮普通轮次的输出。写报告时若收到消息并再开一轮，父代理收到的就是新一轮的输出，原报告可能没有送达。用 `send_message` 显式发送的报告不依赖最后一轮输出；当最后一个动作是给父代理发消息时，rc.5 会通过 `omitClosingText` 在完成通知中省略最终答复，因此发完只需简短确认，不必重述报告正文。
 
