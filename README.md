@@ -57,15 +57,9 @@ node scripts/dsh-config.mjs update --machine workstation
 
 [共用模板](<templates/AGENTS.md.njk>)生成每台机器的用户全局指令；如需追加本机专用 Markdown，在私有机器参数中填写可选的 `agentsMd: |`。`render` 将结果暂存为 `AGENTS.md`，apply 将它写到 `$DSH_HOME/AGENTS.md`，与 patch 一同备份和回滚。预览与迁移步骤见[安装指南](<docs/install.md#用户全局指令>)。
 
-### 运行时工具指引
+### 提示词规则
 
-[runtime-tooling-guidance.mjs](<plugins/runtime-tooling-guidance.mjs>) 根据当前工具模式、可见工具、PTC 语言与子代理身份加入适用的指引，包括委派、模型路由与技能复用。在[共用默认配置](<shared/defaults.yaml>)中声明一次，各机沿原 apply 流程部署到目标 home；配置和验证见[本地插件说明](<plugins/README.md#运行时工具指引>)；不改变工具权限或执行行为。
-
-[Team 协作提示](<plugins/README.md#team-协作提示>)仅在当前 Agent 的根会话开启 Team 模式时注入。
-
-### Provider 路由提示词
-
-[provider-prompt.mjs](<plugins/provider-prompt.mjs>) 通过各机已有 `localPlugins` 文件计划在 home 挂载一次，不安装 npm 包，也不依赖 Release。显式 `config.rules` 当前只面向 `klaude-cl` 的全部模型；其他路由不输出，空 `rules` 禁用。声明与验证见[本地插件说明](<plugins/README.md#provider-路由提示词>)和[公开示例](<examples/local-plugins-machine.yaml>)。
+[prompt-rules](<plugins/prompt-rules/index.mjs>) 是唯一改写系统提示词的本地插件，在[共用默认配置](<shared/defaults.yaml>)中声明一次。它按 provider、模型、角色、工具模式和可用工具，给提示词加入运行时工具指引、PTC 字符串规则、Team 协作提示和 provider 专用提示，也负责收窄 goal 创建条件；`agy-gateway` 只收到网关模板、已审阅的 SDK 单元和这些规则加入的段。规则格式、机器自定义规则与验证见[本地插件说明](<plugins/README.md#提示词规则>)。规则不改变工具权限或执行行为。
 
 ### 可视化插件
 

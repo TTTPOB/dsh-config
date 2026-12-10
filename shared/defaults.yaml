@@ -1,17 +1,14 @@
 schemaVersion: 1
 # Repository modules are deployed to the declared DSH home/plugins/<module>.
 localPlugins:
-  - id: runtime-tooling-guidance
-    module: runtime-tooling-guidance.mjs
+  - id: prompt-rules
+    module: prompt-rules/index.mjs
     config: {}
   - id: skill-reload-reminder
     module: skill-reload-reminder.mjs
     config: {}
   - id: describe-tools-guard
     module: describe-tools-guard.mjs
-    config: {}
-  - id: team-collaboration-notes
-    module: team-collaboration-notes.mjs
     config: {}
   - id: goal-policy
     module: goal-policy.mjs
@@ -59,6 +56,13 @@ localPlugins:
     module: session-id-header.mjs
     config:
       providers: [klaude-cl]
+rowOps:
+  home:
+    retire:
+      - runtime-tooling-guidance
+      - team-collaboration-notes
+      - ptc-string-guidance
+      - provider-prompt
 defaults:
   quota:
     provider: klaude-cl

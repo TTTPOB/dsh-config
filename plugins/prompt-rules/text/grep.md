@@ -1,0 +1,1 @@
+`grep` patterns are ripgrep (Rust) regular expressions. Put a backslash before any of `()[]{}.?*+|^$\` to match it literally; for example, `openSource\(` finds `openSource(`. Lookaround and backreferences are not supported.

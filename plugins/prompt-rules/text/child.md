@@ -1,0 +1,1 @@
+Send your report with `send_message` to your parent agent, the agent named in your delegation identity. If a message arrives while you are writing, it starts another turn, and a report left only in your final reply may never reach the parent. After sending, end with a one-line acknowledgement. Don't declare completion while your background work is still running.

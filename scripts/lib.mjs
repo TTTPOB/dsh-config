@@ -311,8 +311,8 @@ export function preserveLiveRows(renderedText, liveText, retire = []) {
 }
 
 // Retire stale home patch inserts without disabling the base and web bundle rows.
-export function homeRetiredRows(machine) {
-  return machine.rowOps?.home?.retire ?? [];
+export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
+  return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? [])])];
 }
 
 const agentsMdTemplate = 'AGENTS.md.njk';
@@ -341,7 +341,7 @@ export function renderMachine(machinePath, label, catalog, { stage = true, gener
   const quotas = providerQuotas(machine.quota, shared.defaults.quota, providers);
   const templateData = { shared, machine, providersYaml: indentYaml(providers, 6),
     providerQuotasYaml: quotas && indentYaml(quotas, 10) };
-  const homeRetire = homeRetiredRows(machine);
+  const homeRetire = homeRetiredRows(machine, shared);
   const rendered = {
     home: dropRows(applyPresetRowOverrides(templates.render('home.patch.yml.njk', templateData), machine.overrides.presetRows), homeRetire),
     web: dropRows(templates.render('web.patch.yml.njk', templateData), machine.rowOps?.web?.retire),
@@ -353,8 +353,9 @@ export function renderMachine(machinePath, label, catalog, { stage = true, gener
   if (localPlugins.length) {
     // Local modules live outside the profile directory, which HMR's recomposition does not compare; watch their
     // directories so source changes replace the loaded plugins without a Host restart.
-    const roots = [...new Set(localPlugins.map(file => dirname(file.path)))];
-    rendered.home += '\n' + YAML.stringify([{ insert: localPlugins.map(file => file.row) }, { id: 'hmr', config: { root: roots } }]);
+    const rows = localPlugins.flatMap(file => file.row ? [file.row] : []);
+    const roots = [...new Set(rows.map(row => dirname(row.name)))];
+    rendered.home += '\n' + YAML.stringify([{ insert: rows }, { id: 'hmr', config: { root: roots } }]);
   }
   // Validate every patch before writing any staged output.
   validatePatch(rendered.home);

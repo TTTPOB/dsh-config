@@ -3,8 +3,8 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, statSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename, dirname } from 'node:path';
-import { root, readYaml, resolveDependencyTargets, parseCommandArguments, planAgentsMd, renderMachine as render } from '../scripts/lib.mjs';
+import { join, basename, dirname, relative } from 'node:path';
+import { root, readYaml, resolveDependencyTargets, parseCommandArguments, planAgentsMd, validatePatch, renderMachine as render } from '../scripts/lib.mjs';
 import { deploymentTargets, updateMachine as update, rollbackMachine, isolatedTest, runStep, grantVerifiedCompatibility } from '../scripts/deployment.mjs';
 import { selectReport, formatUpdate, formatDoctor, summarizeAgentsMd } from '../scripts/report.mjs';
 
@@ -113,6 +113,64 @@ test('local modules appear in both previews, apply without installation, and rol
     assert.equal(existsSync(modulePath), existing);
     if (existing) assert.equal(read(modulePath), '// original module\n');
   }
+});
+
+test('directory plugin resources appear in previews and are backed up, applied and rolled back with their entry', async t => {
+  const { home, machinePath } = fixture(t);
+  const options = { catalog, doctor: healthy, runStep: () => {} };
+  await updateMachine(machinePath, 'directory-baseline', true, options);
+  const source = join(root, 'plugins/prompt-rules');
+  const directory = join(home, 'plugins/prompt-rules');
+  const nested = readdirSync(source, { recursive: true, withFileTypes: true })
+    .filter(file => file.isFile() && file.parentPath !== source);
+  assert.ok(nested.length >= 2, 'fixture must contain at least two nested resources');
+  const [existing, missing] = nested.slice(0, 2).map(file => {
+    const asset = join(file.parentPath, file.name);
+    return { source: asset, target: join(directory, relative(source, asset)) };
+  });
+  const oldContents = Buffer.from([0, 0xff, 0xfe]);
+  writeFileSync(existing.target, oldContents);
+  rmSync(missing.target);
+  for (const offline of [false, true]) {
+    const { files } = await updateMachine(machinePath, 'directory-preview', false, { catalog, offline });
+    for (const asset of [existing, missing]) {
+      const planned = files.find(file => file.path === asset.target);
+      assert.equal(planned.kind, 'local-plugin');
+      assert.equal(planned.source, asset.source);
+      assert.equal(offline ? planned.planned : planned.changed, true);
+    }
+    assert.deepEqual(readFileSync(existing.target), oldContents);
+    assert.ok(!existsSync(missing.target));
+  }
+  const applied = await updateMachine(machinePath, 'directory-apply', true, { ...options, runStep: () => assert.fail('resource-only apply must not install') });
+  for (const asset of [existing, missing]) assert.deepEqual(readFileSync(asset.target), readFileSync(asset.source));
+  assert.equal((await updateMachine(machinePath, 'directory-noop', true, options)).noOp, true);
+  await rollbackMachine(machinePath, applied.backup, options);
+  assert.deepEqual(readFileSync(existing.target), oldContents);
+  assert.ok(!existsSync(missing.target));
+});
+
+test('shared plugin migration retires old live rows without losing unrelated rows or machine retirement', async t => {
+  const { home, machine, machinePath } = fixture(t);
+  const oldPluginIds = ['runtime-tooling-guidance', 'team-collaboration-notes', 'ptc-string-guidance', 'provider-prompt'];
+  const retired = [...oldPluginIds, 'site-obsolete'];
+  machine.rowOps = { home: { retire: ['site-obsolete'] } };
+  writeJson(machinePath, machine);
+  const patch = join(home, 'cordis.patch.yml');
+  const original = '- insert:\n' + [...retired, 'site-kept'].map(id =>
+    `    - id: ${id}\n      name: ${join(home, 'plugins', id + '.mjs')}\n`).join('');
+  writeFileSync(patch, original);
+  const options = { catalog, doctor: healthy, runStep: () => {} };
+  const preview = await updateMachine(machinePath, 'retire-prompt-plugins', false, options);
+  assert.deepEqual(preview.files.find(file => file.path === patch).retired, retired);
+  assert.equal(read(patch), original);
+  const applied = await updateMachine(machinePath, 'retire-prompt-plugins', true, options);
+  const active = new Set(validatePatch(read(patch)).map(row => row.entry.id));
+  for (const id of retired) assert.ok(!active.has(id), id);
+  assert.ok(active.has('site-kept'));
+  assert.ok(active.has('prompt-rules'));
+  await rollbackMachine(machinePath, applied.backup, options);
+  assert.equal(read(patch), original);
 });
 
 test('render appends private Markdown verbatim and rejects a non-string fragment', t => {

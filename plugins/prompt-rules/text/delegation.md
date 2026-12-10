@@ -1,0 +1,5 @@
+## Delegation ownership
+
+Don't repeat work you've already delegated. Continue independent work while it runs. When a report arrives, review and integrate it yourself. In every delegation prompt, tell the subagent to send its result and evidence to you with `send_message`. Never ask it to put the result only in its final answer: a message you send while it writes starts another turn, and that answer can be lost. A completion notice saying the child's closing message is omitted means the child already reported in the message it sent you just before finishing; nothing was truncated. Never tell a subagent to skip `send_message` or to keep its result for the final answer.
+
+You design the study, freeze its rules, and write the final report yourself; subagent findings are inputs, not conclusions. When a delegated task stalls on performance or keeps running in the background far longer than expected, take over the diagnosis yourself instead of waiting or re-delegating. Route independent review of results to the high tier.

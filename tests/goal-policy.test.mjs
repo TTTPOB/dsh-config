@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as Plugin from '../plugins/goal-policy.mjs';
+import goalRules from '../plugins/prompt-rules/rules/goal.mjs';
 
 function mount({ jobs = [], warnings = [], callers = [] } = {}) {
   const listeners = new Map();
@@ -17,9 +18,6 @@ function mount({ jobs = [], warnings = [], callers = [] } = {}) {
   return {
     preStep(messages, decision) {
       return listeners.get('agent/pre-step')({ agent: { session: { id: 'fixture-session' } }, messages }, async () => decision);
-    },
-    assemble(assembly) {
-      return listeners.get('system-prompt/assemble')({ sections: [] }, {}, async () => assembly);
     },
   };
 }
@@ -87,48 +85,6 @@ test('passes through a rejected goal round without checking jobs', async () => {
   assert.deepEqual(callers, []);
 });
 
-test('rewrites both sections in place in the downstream presentation', async () => {
-  const unrelated = { name: 'unrelated', text: Plugin.SDK_CREATE_SENTENCE };
-  const input = {
-    contexts: ['downstream context'],
-    sections: [
-      { name: 'tools:sdk', text: '  /** Earlier sentence. ' + Plugin.SDK_CREATE_SENTENCE + ' */\n  create_goal: {', interpolate: false },
-      { name: 'tool:goal', text: Plugin.GOAL_GUIDANCE_SENTENCE + ' Preserve the rest.' },
-      unrelated,
-    ],
-  };
-  const after = await mount().assemble(input);
-  assert.equal(after.contexts, input.contexts);
-  assert.deepEqual(after.sections.map(section => section.name), input.sections.map(section => section.name));
-  const [sdk, guidance, other] = after.sections;
-  assert.ok(!sdk.text.includes(Plugin.SDK_CREATE_SENTENCE));
-  assert.ok(!guidance.text.includes(Plugin.GOAL_GUIDANCE_SENTENCE));
-  assert.match(sdk.text, /^  \/\*\* Earlier sentence\. .* \*\/\n  create_goal: \{$/);
-  assert.equal(sdk.interpolate, false);
-  assert.ok(guidance.text.endsWith(' Preserve the rest.'));
-  assert.equal(other, unrelated);
-});
-
-test('leaves unrelated assemblies unchanged and handles native guidance without an SDK', async () => {
-  const warnings = [];
-  const { assemble } = mount({ warnings });
-  const input = { sections: [{ name: 'other', text: Plugin.GOAL_GUIDANCE_SENTENCE }] };
-  assert.equal(await assemble(input), input);
-  const native = await assemble({ sections: [{ name: 'tool:goal', text: Plugin.GOAL_GUIDANCE_SENTENCE }] });
-  assert.ok(!native.sections[0].text.includes(Plugin.GOAL_GUIDANCE_SENTENCE));
-  assert.deepEqual(warnings, []);
-});
-
-test('warns once on wording drift and leaves the drifted section unchanged', async () => {
-  const warnings = [];
-  const drifted = { sections: [{ name: 'tool:goal', text: 'New upstream goal guidance' }] };
-  const { assemble } = mount({ warnings });
-  assert.equal(await assemble(drifted), drifted);
-  assert.equal(await assemble(drifted), drifted);
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /create_goal.*tool:goal/);
-});
-
 test('installed Loader rewrites the live PTC SDK and guidance from tool-goal', {
   skip: !process.env.DSH_CLI_PACKAGE,
 }, async t => {
@@ -175,17 +131,18 @@ test('installed Loader rewrites the live PTC SDK and guidance from tool-goal', {
   const assemble = () => ctx.systemPrompt.assemble({ scope: key });
   const before = await assemble();
   const policy = await include(ctx, 'policy.yml', [
-    { id: Plugin.name, name: new URL('../plugins/goal-policy.mjs', import.meta.url).href, config: {} },
+    { id: 'prompt-rules', name: new URL('../plugins/prompt-rules/index.mjs', import.meta.url).href, config: {} },
   ]);
   const after = await assemble();
   assert.deepEqual(after.tools.map(tool => tool.name), ['run_code']);
   assert.deepEqual(after.tools, before.tools);
-  assert.deepEqual(after.sections.map(section => section.name), before.sections.map(section => section.name));
-  for (const [sectionName, target] of [['tools:sdk', Plugin.SDK_CREATE_SENTENCE], ['tool:goal', Plugin.GOAL_GUIDANCE_SENTENCE]]) {
+  for (const [sectionName, rule] of [['tools:sdk', goalRules[1]], ['tool:goal', goalRules[0]]]) {
+    const target = rule.match;
     const original = before.sections.find(section => section.name === sectionName)?.text;
     assert.ok(original?.includes(target), 'Installed PTC match target drifted: ' + sectionName);
     const text = after.sections.find(section => section.name === sectionName).text;
     assert.ok(!text.includes(target));
+    assert.match(text, /explicitly asks to create, start, or set a goal.*Never infer goal intent/);
   }
   await policy.dispose();
   assert.deepEqual(await assemble(), before);

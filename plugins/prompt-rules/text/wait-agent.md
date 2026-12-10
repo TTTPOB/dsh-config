@@ -1,0 +1,1 @@
+Don't call `wait_agent` or repeat `list_agents` to wait for subagents, jobs, or messages; end your turn and the notice starts your next one.

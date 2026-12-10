@@ -13,27 +13,86 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 [run-code-description-default.mjs](<run-code-description-default.mjs>) 在 Qwen 模型完成 `run_code` 调用时，将缺失或无效的 `description` 补为 `[placeholder]`。其他模型、增量事件和无法解析为 JSON 对象的参数保持原样；执行器仍负责工具校验。
 
-## 运行时工具指引
+## 提示词规则
 
-[runtime-tooling-guidance.mjs](<runtime-tooling-guidance.mjs>) 根据当前工具模式、可见工具、PTC 语言和子代理身份注册适用章节，使用 `interpolate: false`。`config: {}` 使用模块内默认文案；`config.text` 对象可分别覆盖 `native`、`typescript`、`python`、`grep`、`output`、`background`、`child`、`sdkMessage`、`childBlocked`、`delegation`、`models`。`config.text.modelNotes` 没有公共默认值，用于只在部分机器上存在的子代理路由（例如本地小模型）：机器在 `localPlugins` 中用同一 id 声明本插件并设置该键，内容接在 `models` 之后。工具 schema 和运行时权限仍决定实际可调用能力。
+[prompt-rules](<prompt-rules/index.mjs>) 是本仓库唯一改写系统提示词的插件，在 home 挂载一次，覆盖所有 preset。它接在 `system-prompt/assemble` 的 `await next()` 之后，对最终组装结果按顺序应用规则；不改工具 schema、可见性或执行权限，Native 模式的工具声明由 provider 持有，规则改不到。
 
-`grep` 提示仅在当前可见的工具含 `grep.pattern` 时加入：11 月 11–21 日的三机审计中，ripgrep 拒绝了 152 次调用，其中 132 次报分组未闭合，因此提示重点说明字面元字符的转义。
+### 规则
 
-各段的出现条件：
+内置规则在 [rules/](<prompt-rules/rules/>) 下按主题分文件，[rules/index.mjs](<prompt-rules/rules/index.mjs>) 是唯一的有序清单；新增规则文件要在这里登记。每条规则是一个普通对象：
 
-| 段 | 出现条件 | 内容 |
-| --- | --- | --- |
-| `background` | 可用后台 job，或可见 `subagent`，或可见 `send_message` | job、委派的 agent 和发给自己的消息都会开启下一轮；只剩等待时结束本轮，不轮询 |
-| `child` | 当前 Agent 是 continuable 子代理、父代理在线，且可见的 `send_message` 有 `agent` 和 `message` 参数 | 用 `send_message` 按身份段中的名字把报告发给父代理，再以极短确认结束 |
-| `sdkMessage` | PTC SDK 模式且已选中 `child` | `send_message` 是 SDK 绑定，须在程序内调用 |
-| `childBlocked` | 已选中 `child`，且当前会话的审批策略为 `never` | 需要审批的操作会被直接拒绝；遇到沙箱拒绝、缺权限、缺工具等阻塞时立刻 `send_message` 告诉父代理被挡住的内容和解除所需条件，不绕过、不静默放弃 |
-| `delegation` | 可见 `subagent` | 委派后继续独立工作，由自己诊断阻塞并整合结果 |
-| `models` | 可见 `subagent` | 按任务复杂度选择 DSH 子代理模型与推理档位，优先遵循用户指定 |
-| `modelNotes` | 可见 `subagent`，且机器配置了该键 | 本机独有路由的用途与派发要求 |
+| 键 | 含义 |
+| --- | --- |
+| `id` | kebab-case，全局唯一 |
+| `target` | `section:<名>`、`context:<名>`（只能 drop）或 `ptc-ts-description:<binding>`（只改 TypeScript SDK 里该 binding 的 JSDoc） |
+| `when` | 条件，省略表示总是适用；字段见下 |
+| `add` / `drop` / `replace` | 三选一。`add` 必须带 `slot`，目标段已存在时报错；`replace` 可带 `match`，原文必须恰好出现一次，否则按漂移报错；目标段不存在时 `drop` 和 `replace` 跳过 |
+| `slot` | `add` 的插入位置：`team`（Team 段后）、`ptc-strings`（SDK 后）、`runtime`（SDK 后，有内容时带 `## Runtime tooling` 标题）、`provider`（persona 后缀后）。同槽内按清单顺序排列 |
 
-**为什么先发消息再简短确认：** rc.5 本地子代理等 Agent 活动和待处理输入都结束后才关闭接纳，自动送达的是最后一轮普通轮次的输出。写报告时若收到消息并再开一轮，父代理收到的就是新一轮的输出，原报告可能没有送达。用 `send_message` 显式发送的报告不依赖最后一轮输出；当最后一个动作是给父代理发消息时，rc.5 会通过 `omitClosingText` 在完成通知中省略最终答复，因此发完只需简短确认，不必重述报告正文。
+文本可以是字符串，或 `{ file: 'text/<名>.md' }`，文件放在 [text/](<prompt-rules/text/>)，每次组装重新读取，末尾的一个换行会被去掉。内置规则还可以用函数写 `when` 或文本，此时该 `target` 不能再有其他规则。
 
-依据：rc.5 的 [Activation settlement](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/README.md#activation-settlement) 与 [`withResultDeliveryGuidance`](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/src/continuation-messages.ts#L83-L95)。上述时序按代码和文档推断，未用真实模型复现。
+`when` 可用的条件（由 [facts.mjs](<prompt-rules/facts.mjs>) 每次组装算一次）：
+
+| 字段 | 取值 |
+| --- | --- |
+| `provider`、`model` | 字符串、字符串列表，或 `{ not: ... }` |
+| `role` | `root` / `child` |
+| `executor`、`ptcLanguage` | `native` / `ptc`；`typescript` / `python` |
+| `sdk` | PTC 模式且有 SDK 段 |
+| `tsSdk` | 有 TypeScript SDK 段（不看 PTC 标记） |
+| `hasTools`、`toolsPresent`、`toolsAbsent` | 当前可用的工具；PTC 模式下 SDK 被隐藏时视为没有工具 |
+| `backgroundJobs` | 能后台启动（`bash` 或 `workflow` 的 `run_in_background`），且有 `job_output`、`job_kill` |
+| `notifications` | `backgroundJobs`、可用 `subagent` 或可用 `send_message` 之一成立 |
+| `canReportToParent` | 当前是 continuable 子代理、父代理在线，且 `send_message` 有 `agent` 和 `message` 参数 |
+| `approvalNever`、`teamEnabled`、`grepRegex` | 审批策略为 `never`；根会话开启 Team；`grep` 有 `pattern` 参数 |
+
+加载时两两检查规则：同一目标的两条规则只要条件能同时成立就报错，错误里给出一组同时满足两者的条件。`section:tools:sdk` 与所有 `ptc-ts-description:` 规则视为同一目标。需要按 provider 分开时，用 `provider` 和 `{ not: ... }` 把条件写成互斥。
+
+### 内置规则
+
+| 文件 | 作用 |
+| --- | --- |
+| [runtime.mjs](<prompt-rules/rules/runtime.mjs>) | 运行时工具指引：Native／TypeScript／Python 用法、输出、`grep` 转义、后台通知、`wait_agent`、子代理汇报、审批被拒时上报、委派归属、子代理模型路由 |
+| [ptc.mjs](<prompt-rules/rules/ptc.mjs>) | TypeScript PTC 的原始文本字面量与 heredoc 规则 |
+| [team.mjs](<prompt-rules/rules/team.mjs>) | 根会话开启 Team 时，说明只有直接子代理完成才会通知，需要结果要请对方用 `send_message` 发来 |
+| [goal.mjs](<prompt-rules/rules/goal.mjs>) | 把 `tool:goal` 段和 SDK 中 `create_goal` 的“可从长任务推断 goal”改为只在用户明确要求时创建；agy 不改 SDK 描述 |
+| [provider.mjs](<prompt-rules/rules/provider.mjs>) | `klaude-cl` 的工具命名说明；`klaude-cl` 的 Opus／Fable 模型委派 GPT 时的审查要求 |
+
+`grep` 提示来自 11 月 11–21 日的三机审计：ripgrep 拒绝了 152 次调用，其中 132 次报分组未闭合。
+
+子代理汇报规则要求先 `send_message` 再简短确认：rc.5 只自动送达子代理最后一轮的输出，写报告时若收到消息再开一轮，原报告可能丢失；最后一个动作是给父代理发消息时，完成通知会省略最终答复（[Activation settlement](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/README.md#activation-settlement)）。委派段同时告诉父代理：看到“closing message is omitted”说明报告已在那条消息里，不要让子代理别发消息。
+
+### agy-gateway
+
+provider 为 `agy-gateway` 时，先只保留网关模板和 `tools:sdk`（由网关仓库的已审阅 binding 单元重新渲染），去掉其余上游段和全部 context，再应用上面的通用规则，所以本仓库规则加入的段 agy 也能收到。只支持 TypeScript PTC，其他模式直接报错。最终文本通过 `prompt-rules/agy-approved` 事件交给网关插件，网关在发请求前逐字比对；后来的插件再改提示词会被拒绝。模板和单元默认从相邻的 `plugins/agy-gateway/prompt/` 读取，可用 `config.agyPromptDir`（绝对路径）指定。
+
+### 机器自定义规则
+
+私有机器参数里用同一 id 声明 `prompt-rules`，在 `config.rules` 写字面规则（文本只能是字符串，不能用文件或函数），它们排在内置规则之后，同样做冲突检查。例如只在某台机器上存在的子代理路由：
+
+```yaml
+localPlugins:
+  - id: prompt-rules
+    module: prompt-rules/index.mjs
+    modulePath: /path/to/harness-home/plugins/prompt-rules/index.mjs
+    config:
+      rules:
+        - id: local-model-notes
+          when: { toolsPresent: [subagent] }
+          target: section:local:model-notes
+          slot: runtime
+          add: Use the local model only for short lookups.
+```
+
+### 验证
+
+```sh
+NODE_OPTIONS=--max-old-space-size=4096 node --test tests/prompt-rules.test.mjs tests/prompt-rules-runtime.test.mjs tests/goal-policy.test.mjs tests/local-plugins.test.mjs
+node scripts/dsh-config.mjs check --machine workstation
+node scripts/dsh-config.mjs update --machine workstation --offline
+```
+
+设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 `package.json` 路径后，`prompt-rules-runtime` 和 `goal-policy` 会用真实 Loader 加载已安装的 executor 与 `tool-goal`，检查规则的选择、goal 原句的替换和卸载；不启动 Host，也不调用模型。server、nas 用各自机器名；check 和离线预览只读本地输入。
 
 ## Skill 重载提醒
 
@@ -51,38 +110,15 @@ Native 结果与 `run_code` 输出都从 `session.deriveMessages()` 读取。PTC
 
 运行 `NODE_OPTIONS=--max-old-space-size=4096 node --test tests/describe-tools-guard.test.mjs` 验证。
 
-## Team 协作提示
+## Goal 后台等待
 
-[team-collaboration-notes.mjs](<team-collaboration-notes.mjs>) 仅在当前 Agent 的根会话开启 Team 模式时提示：同级或非直接子代理完成时不会通知当前 Agent；若需要结果，请对方完成后用 `send_message` 发送。插件额外注册独立提示段，不改写上游文案或工具描述。
+[goal-policy.mjs](<goal-policy.mjs>) 在 home 挂载一次，使用 `config: {}`。模板的 preset 同时恢复 `command-goal`（`/goal`）和 `tool-goal`；“只在明确要求时创建 goal”的提示词改写由[提示词规则](<#提示词规则>)负责。
 
-### 部署
-
-共用声明、机器覆盖和路径规则见[本地 ESM 插件](<../docs/install.md#本地-esm-插件>)。
-
-### 本地验证
-
-```sh
-node --test tests/runtime-tooling-guidance.test.mjs tests/runtime-tooling-config.test.mjs tests/local-plugins.test.mjs
-node scripts/dsh-config.mjs check --machine workstation
-node scripts/dsh-config.mjs update --machine workstation --offline
-```
-
-server、nas 使用各自机器名；check 和离线预览只消费本地输入，不连接这些机器。配置测试的 apply／回滚只操作自动清理的隔离 fixture。
-
-## Goal 创建与后台等待
-
-[goal-policy.mjs](<goal-policy.mjs>) 在 home 挂载一次，使用 `config: {}`。模板的 preset 同时恢复 `command-goal`（`/goal`）和 `tool-goal`。插件做两件事：
-
-- **只在明确要求时创建 goal。** 上游在 `create_goal` 描述和 `tool:goal` 段里让模型从长任务推断 goal。插件在 `system-prompt/assemble` 中把这两句替换为：只有用户明确要求创建、开始或设置 goal 才调用。用替换而不是追加，是为了不留下两条互相矛盾的指令。PTC 模式下 `create_goal` 描述属于 `tools:sdk` 段，可以替换；Native 模式的工具声明由 provider 持有，不经过这个 waterfall，只替换 `tool:goal` 段。日用 `standard-ptc` 两处都覆盖。这是提示词规则，不限制工具调用权限。
-- **自动轮次不空等后台 job。** goal driver 开始下一轮前会等子代理，但不等后台 job：模型为等 job 结束本轮，driver 会立刻开始下一轮，反复空耗直到轮数上限。插件在 `agent/pre-step` 检查：自动轮次进入时若本会话仍有 running 的 job，就追加一条提醒，列出 job ID 和标签，要求只剩等待时在本轮用 `job_output` 加 `wait: true` 阻塞等待。提醒挂在轮次入口而不是 goal 工具结果上，因为 `/goal` 不经过工具，而且创建时的一次性提醒离空耗发生的时刻太远，可能已被压缩。
-
-上游改了措辞时，替换会失效：集成测试会失败，运行时每次加载最多告警一次。
+goal driver 开始下一轮前会等子代理，但不等后台 job：模型为等 job 结束本轮，driver 会立刻开始下一轮，反复空耗直到轮数上限。插件在 `agent/pre-step` 检查：自动轮次进入时若本会话仍有 running 的 job，就追加一条提醒，列出 job ID 和标签，要求只剩等待时在本轮用 `job_output` 加 `wait: true` 阻塞等待。提醒挂在轮次入口而不是 goal 工具结果上，因为 `/goal` 不经过工具，而且创建时的一次性提醒离空耗发生的时刻太远，可能已被压缩。
 
 ```sh
 NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 ```
-
-设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 `package.json` 路径后，测试会用真实 Loader 加载已安装的 `tool-goal` 和 PTC executor，确认两处原句存在并被替换、卸载后恢复。测试不启动 Host，也不调用模型。
 
 ## 工作区指引已加载提醒
 
@@ -167,38 +203,6 @@ NODE_OPTIONS=--max-old-space-size=4096 node scripts/dsh-config.mjs update --mach
 
 测试使用临时数据库和 socket；check／离线预览不会加载插件或更改 Host。
 
-## Provider 路由提示词
-
-[provider-prompt.mjs](<provider-prompt.mjs>) 的 `config.rules` 写在对应插件项内。部署规则见[安装指南](<../docs/install.md#本地-esm-插件>)，声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)。
-
-插件在 home 只挂载一次，不重复放进 preset 或 Web patch。规则为 `{ providers: string[], models?: string[], text: string }`：provider 精确匹配，省略 models 适用于该 provider 的所有模型；提供 models 时必须是非空精确模型列表；text 不插值。当前声明仅 `providers: [klaude-cl]`，省略 models；其他路由不输出。`config: { rules: [] }` 禁用。
-
-提示词只说明真实外层工具名与 run_code 内部绑定的区别，不改变工具可见性或调用权限；实际工具 schema 优先。声明通过现有文件计划进行 check、离线预览及显式部署，真实安装与 Host 激活仍需另行授权。
-
-```sh
-node --test tests/provider-prompt.test.mjs tests/provider-prompt-config.test.mjs tests/local-plugins.test.mjs
-node scripts/dsh-config.mjs check --machine workstation
-node scripts/dsh-config.mjs update --machine workstation --offline
-```
-
-设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 package.json 绝对路径后，测试会用正式 Loader 加载临时复制的模块，验证路由切换、配置替换、作用域与卸载；未设置时明确跳过此集成用例，不启动 Host。
-
-server、nas 使用各自的机器名；这些命令只检查本地输入，不连接对应机器。不要添加 `--apply`。离线预览只与声明／快照比较，不验证真实安装或 Host 已加载模块。
-
-## PTC 字符串构造指引
-
-[ptc-string-guidance.mjs](ptc-string-guidance.mjs) 注册独立的 `dsh-config:ptc-string-guidance` 章节，排在 SDK 后，使用 `interpolate: false`。仅当当前组装具有非空 `tools:sdk` 且运行时语言为 TypeScript 时保留；Native 和 Python 不输出。它不替换 SDK、不修改工具描述、可见性或执行权限；`edit` 和 `send_message` 保持原有 PTC 路径。
-
-默认指引包含三条规则：多行或含引号、反斜杠、反引号的文本使用至少四反引号的原始文本字面量并以等长反引号闭合；避开三类常见误用（禁止在开头反引号后加语言标签、正文以反引号结尾时闭合前先换行、正文中的短反引号直接原样保留而不用 `` \` `` 或 `\x00`/`\u0000` 替换）；shell 脚本通过带引号的 stdin heredoc 或先写文件传入，不能在 ssh／python -c 中嵌套脚本。三个 Wrong／Right 示例分别覆盖 write、edit 和远程 Python，Markdown 围栏示例展示四反引号分隔符。原始文本以 `@` 加 N≥2 个反引号开头，以最大连续长度恰为 N 的反引号结束；内容不转义、不插值，开头紧随的一次换行被移除。必须先发布并安装 lexer-aware Node PTC 运行时，再部署本指引和下述提醒插件。
-
-部署见[安装指南](<../docs/install.md#本地-esm-插件>)，声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)。已有和后续 Agent 按各自组装结果判断。可通过 `config.text` 整体替换默认指引；不接受空白文本或未知配置键。
-
-每个 TypeScript PTC 请求增加固定指引文本；相同配置下内容稳定，不逐轮累积。指引是提示词约定，不是语法校验器。
-
-模块随现有 localPlugins 文件计划暂存、预览和显式部署，无 npm 依赖。卸载清理章节与监听器；更改源码或配置需重新加载模块。完整 `complete` 提示词仍由核心恢复，本插件不向其追加内容。
-
-验证：`node --test tests/ptc-string-guidance.test.mjs tests/local-plugins.test.mjs`。设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 manifest 路径，可运行真实 Loader 与 ToolRuntime 的进程内组装测试；不启动 Host、不调用模型、不执行 PTC 代码。未设置时集成用例明确 skip。`node scripts/dsh-config.mjs update --machine workstation` 只预览，不能加 `--apply`，除非另获部署授权。
-
 ## PTC 原始文本提醒
 
 [ptc-raw-text-reminder.mjs](<ptc-raw-text-reminder.mjs>) 是无 npm 依赖的单文件 ESM，通过 `tools/post-execute` 监听 `exec.name === 'run_code' && exec.parent === undefined` 的根调用。它先调用 `next()`，保留下游 accept／block 决策及其 additionalContexts，再追加一条带 `source.kind: ptc-raw-text-reminder` 的 user 消息；不改工具返回值或正文。消息由核心写入日志并送往下一步 inbox。
@@ -212,7 +216,7 @@ server、nas 使用各自的机器名；这些命令只检查本地输入，不�
 插件没有冷却、限流或跨调用状态，每个符合条件的调用增加一条短 user 消息及对应输入 token；成功预览有长度限制，不把提醒写入固定系统提示词。重复命中会继续增加会话文本。卸载时 Cordis 清理监听器。
 
 ```sh
-NODE_OPTIONS=--max-old-space-size=4096 node --test tests/ptc-string-guidance.test.mjs tests/ptc-raw-text-reminder.test.mjs tests/local-plugins.test.mjs
+NODE_OPTIONS=--max-old-space-size=4096 node --test tests/ptc-raw-text-reminder.test.mjs tests/local-plugins.test.mjs
 ```
 
 设置 `DSH_CLI_PACKAGE` 为 `pnpm list -g --depth 0 --json` 中 `@deepseek-ai/dsh` 安装目录下的 package.json 绝对路径，可运行真实 Loader／ToolRuntime 集成测试。测试通过临时配置加载模块，执行内建根 run_code 传输，检查提醒、嵌套过滤和卸载。run_code 是核心保留名称，不能手工注册；测试只以受控 PtcRuntime 替代实际程序执行器，不启动 Host、不调用模型，不证明真实 Node PTC 解析或下一步会话日志投递。

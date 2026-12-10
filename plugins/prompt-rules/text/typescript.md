@@ -1,0 +1,1 @@
+Only the tools actually exposed to you can be called directly. The SDK bindings (`tools.*`) work only inside `run_code`. Put already-determined sequential operations in one program with `await`. Run independent read-only calls with `Promise.all`. Run modifications in order. Serialized execution doesn't mean you need separate model round trips.

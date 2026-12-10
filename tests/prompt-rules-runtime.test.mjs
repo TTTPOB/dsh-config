@@ -1,137 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync, realpathSync, copyFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
-import * as Plugin from "../plugins/runtime-tooling-guidance.mjs";
+import * as Plugin from "../plugins/prompt-rules/index.mjs";
 import { verifyPtcModelTools } from "../scripts/profile-smoke-checks.mjs";
-
-test("validates only supported literal wording overrides", () => {
-  const validate = Plugin.Config["~standard"].validate;
-  assert.deepEqual(validate({}).value.text, Plugin.DEFAULT_TEXT);
-  for (const key of Object.keys(Plugin.DEFAULT_TEXT)) {
-    const text = { [key]: "{{literal}}" };
-    assert.equal(validate({ text }).value.text[key], text[key]);
-  }
-  assert.equal(validate({ text: { modelNotes: "machine route" } }).value.text.modelNotes, "machine route");
-  for (const input of [null, [], { text: null }, { text: "x" }, { text: { typo: "x" } },
-    { text: { native: " " } }, { text: { child: 1 } }, { text: { modelNotes: " " } }, { rules: [] }]) assert.ok(validate(input).issues);
-});
-
-test("parent reporting requires name-based messaging and follows the PTC SDK", async () => {
-  let hook;
-  let section;
-  const child = { session: { header: { parentSession: "parent" }, isOwnSeq: seq => seq === 4 } };
-  let properties;
-  const services = {
-    agents: { get: id => id === "parent" ? {} : undefined },
-    sessionProjections: { snapshot: () => ({ values: { subagent: { mode: "continuable", seq: 4 } } }) },
-    ptcRuntime: { language: "typescript" },
-  };
-  const text = { child: "fixture parent report", sdkMessage: "fixture SDK note", childBlocked: "fixture blocker report" };
-  Plugin.apply({
-    effect: callback => callback(),
-    on: (_event, handler) => { hook = handler; },
-    systemPrompt: { getSectionOrder: () => 0, section: value => { section = value; } },
-    tools: { schemas: () => [{ name: "send_message", parameters: { properties } }] },
-    get: name => services[name],
-  }, Plugin.Config["~standard"].validate({ text }).value);
-  async function assemble(agent, ptc) {
-    const sections = [section, ...(ptc ? [{ name: "tools:ptc-only", text: "PTC" }, { name: "tools:sdk", text: "SDK" }] : [])];
-    const result = await hook({}, { agent }, async () => ({ sections }));
-    return result.sections.find(row => row.name === Plugin.SECTION)?.text ?? "";
-  }
-  properties = { agent: { type: "string" }, message: { type: "string" } };
-  const native = await assemble(child, false);
-  assert.ok(native.includes(text.child));
-  assert.ok(!native.includes(text.sdkMessage));
-  assert.ok((await assemble(child, true)).endsWith(text.child + "\n\n" + text.sdkMessage));
-  assert.ok(!(await assemble(undefined, true)).includes(text.child));
-  let override;
-  services.approval = { config: { policy: "ask" }, overrideOf: () => override };
-  assert.ok(!(await assemble(child, true)).includes(text.childBlocked));
-  override = "never";
-  assert.ok((await assemble(child, true)).endsWith(text.sdkMessage + "\n\n" + text.childBlocked));
-  assert.ok(!(await assemble(undefined, true)).includes(text.childBlocked));
-  delete services.approval;
-  properties = { agent_id: properties.agent, message: properties.message };
-  assert.ok(!(await assemble(child, true)).includes(text.child));
-});
-
-test("grep wording follows scoped visibility in Native and PTC", async () => {
-  const restricted = {}, ordinary = {};
-  const text = { grep: "Fixture-specific search guidance" };
-  let hook, section;
-  let grep = { name: "grep", parameters: { properties: { pattern: { type: "string" } } } };
-  Plugin.apply({
-    effect: callback => callback(),
-    on: (_event, handler) => { hook = handler; },
-    systemPrompt: { getSectionOrder: () => 0, section: value => { section = value; } },
-    tools: { schemas: scope => scope === restricted ? [] : [grep] },
-    get: () => undefined,
-  }, Plugin.Config["~standard"].validate({ text }).value);
-  async function assemble(scope, mode) {
-    const sections = [section];
-    if (mode !== "native") sections.push({ name: "tools:ptc-only", text: "PTC" });
-    if (mode === "sdk") sections.push({ name: "tools:sdk", text: "SDK" });
-    const result = await hook({}, { scope }, async () => ({ sections }));
-    return result.sections.find(row => row.name === Plugin.SECTION)?.text ?? "";
-  }
-  for (const mode of ["native", "sdk"]) {
-    assert.ok((await assemble(ordinary, mode)).includes(text.grep));
-    assert.ok(!(await assemble(restricted, mode)).includes(text.grep));
-  }
-  assert.ok(!(await assemble(ordinary, "ptc-without-sdk")).includes(text.grep));
-  grep = { ...grep, parameters: { properties: {} } };
-  assert.ok(!(await assemble(ordinary, "native")).includes(text.grep));
-});
-
-test("delegation and model routing overrides follow subagent visibility", async () => {
-  const text = { delegation: "Fixture delegation", models: "Fixture model routing", modelNotes: "Fixture local route" };
-  let hook, section;
-  Plugin.apply({
-    effect: callback => callback(),
-    on: (_event, handler) => { hook = handler; },
-    systemPrompt: { getSectionOrder: () => 0, section: value => { section = value; } },
-    tools: { schemas: (_scope, visible) => visible.map(name => ({ name })) },
-    get: () => undefined,
-  }, Plugin.Config["~standard"].validate({ text }).value);
-  async function selected(mode, tools, expected) {
-    const sections = [section];
-    if (mode !== "native") sections.push({ name: "tools:ptc-only", text: "PTC" });
-    if (mode === "sdk") sections.push({ name: "tools:sdk", text: "SDK" });
-    const result = await hook({}, { toolSet: tools }, async () => ({ sections }));
-    const guidance = result.sections.find(row => row.name === Plugin.SECTION)?.text ?? "";
-    for (const [key, override] of Object.entries(text)) {
-      assert.equal(guidance.includes(override), expected.includes(key), `${key}: ${mode} / ${tools}`);
-      if (Object.hasOwn(Plugin.DEFAULT_TEXT, key)) {
-        assert.ok(!guidance.includes(Plugin.DEFAULT_TEXT[key]), `${key} default must not leak into an override`);
-      }
-    }
-    return guidance;
-  }
-  for (const mode of ["native", "sdk"]) {
-    const guidance = await selected(mode, ["subagent"], ["delegation", "models", "modelNotes"]);
-    assert.ok(guidance.endsWith(text.models + "\n\n" + text.modelNotes), "machine notes follow the shared routing");
-    await selected(mode, ["subagent_fork", "list_subagent_models"], []);
-  }
-  await selected("ptc-without-sdk", ["subagent"], []);
-});
-
-test("model routing ends with the shared default when a machine has no notes", async () => {
-  let hook, section;
-  Plugin.apply({
-    effect: callback => callback(),
-    on: (_event, handler) => { hook = handler; },
-    systemPrompt: { getSectionOrder: () => 0, section: value => { section = value; } },
-    tools: { schemas: () => [{ name: "subagent" }] },
-    get: () => undefined,
-  }, Plugin.Config["~standard"].validate({}).value);
-  const result = await hook({}, {}, async () => ({ sections: [section] }));
-  assert.ok(result.sections.find(row => row.name === Plugin.SECTION).text.endsWith(Plugin.DEFAULT_TEXT.models));
-});
 
 test("installed Loader selects fresh runtime capabilities without changing tools or SDK", {
   skip: !process.env.DSH_CLI_PACKAGE,
@@ -219,23 +94,27 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   const beforePython = await assemble(child);
   ctx.ptcRuntime.language = "typescript";
   await selectExecutor(NativeExecutor);
-  const modulePath = join(directory, "runtime-tooling-guidance.mjs");
-  copyFileSync(new URL("../plugins/runtime-tooling-guidance.mjs", import.meta.url), modulePath);
+  const modulePath = new URL('../plugins/prompt-rules/index.mjs', import.meta.url);
   const yaml = join(directory, "cordis.yml");
-  const wording = Object.fromEntries(Object.keys(Plugin.DEFAULT_TEXT).map(key => [key, "selected:" + key + " {{literal}}"]));
-  writeFileSync(yaml, JSON.stringify([{ id: Plugin.name, name: pathToFileURL(modulePath).href, config: { text: wording } }]));
+  const wording = {
+    native: 'Native tool calling', typescript: 'Promise.all', python: 'asyncio.gather',
+    output: 'Output only', background: 'Background jobs', child: 'Send your report',
+    sdkMessage: 'is an SDK binding here', grep: 'ripgrep', delegation: 'Delegation ownership', models: 'DSH task model routing',
+  };
+  writeFileSync(yaml, JSON.stringify([{ id: Plugin.name, name: modulePath.href, config: {} }]));
   const mounted = await ctx.plugin(Include, { path: pathToFileURL(yaml).href });
-  const guidance = assembly => assembly.sections.find(row => row.name === Plugin.SECTION)?.text ?? "";
+  const isRuntime = row => row.name === 'dsh-config:runtime-tooling-guidance' || row.name.startsWith('dsh-config:runtime-tooling-guidance:');
+  const guidance = assembly => assembly.sections.filter(isRuntime).map(row => row.text).join('\n\n');
   function selected(assembly, keys) {
     const text = guidance(assembly);
     for (const key of Object.keys(wording)) assert.equal(text.includes(wording[key]), keys.includes(key), key + " in " + text);
-    assert.equal(assembly.sections.filter(row => row.name === Plugin.SECTION).length, keys.length ? 1 : 0);
+    assert.equal(assembly.sections.filter(row => row.name === 'dsh-config:runtime-tooling-guidance').length, keys.length ? 1 : 0);
   }
   const native = await assemble();
   selected(native, ["native", "background"]);
   assert.throws(() => verifyPtcModelTools("fixture", ctx.tools.schemas(root.key), native, []), /PTC transport/);
   assert.deepEqual(native.tools, before.tools);
-  assert.deepEqual(native.sections.filter(row => row.name !== Plugin.SECTION), before.sections);
+  assert.deepEqual(native.sections.filter(row => !isRuntime(row)), before.sections);
   selected(await assemble(child), ["native", "background", "child"]);
   for (let i = 0; i < 3; i++) assert.deepEqual(await assemble(), native);
   await selectExecutor(PtcExecutor);
@@ -244,14 +123,14 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   verifyPtcModelTools("fixture", ctx.tools.schemas(child.key), ts, []);
   assert.deepEqual(ts.tools.map(row => row.name), ["run_code"]);
   assert.deepEqual(ts.tools, beforeTs.tools);
-  assert.deepEqual(ts.sections.filter(row => row.name !== Plugin.SECTION), beforeTs.sections);
+  assert.deepEqual(ts.sections.filter(row => !isRuntime(row) && row.name !== 'dsh-config:ptc-string-guidance'), beforeTs.sections);
   assert.ok(ts.sections.find(row => row.name === "tools:sdk").text.includes("send_message"));
   ctx.ptcRuntime.language = "python";
   const python = await assemble(child);
   selected(python, ["python", "output", "background", "child", "sdkMessage"]);
   assert.ok(!guidance(python).includes("Promise.all"));
   assert.deepEqual(python.tools, beforePython.tools);
-  assert.deepEqual(python.sections.filter(row => row.name !== Plugin.SECTION), beforePython.sections);
+  assert.deepEqual(python.sections.filter(row => !isRuntime(row)), beforePython.sections);
   ctx.ptcRuntime.language = "typescript";
   assert.deepEqual(await assemble(child), ts);
   await selectExecutor(NativeExecutor);
@@ -281,7 +160,7 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   const messageOnlyTools = child.ctx.tools.restrict({ deny: ["bash", "job_output", "job_kill"] });
   selected(await assemble(child), ["native", "background", "child"]);
   messageOnlyTools();
-  const grep = shadow("grep", { pattern: { type: "string", required: true } });
+  register("grep", { pattern: { type: "string", required: true } });
   for (const [executor, expected] of [[NativeExecutor, ["native"]], [PtcExecutor, ["typescript", "output"]]]) {
     await selectExecutor(executor);
     const keys = [...expected, "background", "child", ...(executor === PtcExecutor ? ["sdkMessage"] : [])];
@@ -290,7 +169,8 @@ test("installed Loader selects fresh runtime capabilities without changing tools
     selected(await assemble(child), keys);
     restrictGrep();
   }
-  grep();
+  disposers.grep();
+  delete disposers.grep;
   await selectExecutor(NativeExecutor);
   const noMessagingParameters = shadow("send_message", {});
   selected(await assemble(child), ["native", "background"]);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -30,7 +30,10 @@ export function resolveLocalPlugins(shared = [], machine, { home } = {}) {
 /** Resolve the managed home from a live selection or the existing offline declarations. */
 export function resolveManagedHome(machine, home) {
   const declaredHome = machine.deployment?.home;
-  const directories = new Set((machine.localPlugins ?? []).map(entry => dirname(entry.modulePath)));
+  const directories = new Set((machine.localPlugins ?? []).map(entry => {
+    const parent = dirname(entry.modulePath);
+    return entry.module.includes('/') ? dirname(parent) : parent;
+  }));
   let inferred;
   if (directories.size === 1) {
     const directory = [...directories][0];
@@ -53,25 +56,51 @@ export function resolveManagedHome(machine, home) {
   return home;
 }
 
-/** Plan repository-owned ESM files without importing them or reading credentials. */
+function* pluginFiles(directory, prefix = '') {
+  for (const entry of readdirSync(join(directory, prefix), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    const relativePath = join(prefix, entry.name);
+    if (entry.isDirectory()) yield* pluginFiles(directory, relativePath);
+    else yield relativePath;
+  }
+}
+
+/** Plan repository-owned files without importing modules or reading credentials. */
 export function planLocalPlugins(declarations = []) {
   assert.ok(Array.isArray(declarations), 'localPlugins must be an array');
   const ids = new Set(), paths = new Set();
-  return declarations.map(entry => {
+  return declarations.flatMap(entry => {
     assert.ok(entry && typeof entry === 'object' && !Array.isArray(entry), 'Invalid localPlugins entry');
     assert.ok(Object.keys(entry).every(key => ['id', 'module', 'modulePath', 'config'].includes(key)), 'Unknown localPlugins field');
     assert.match(entry.id ?? '', /^[a-zA-Z0-9_-]+$/, 'Invalid local plugin id');
-    assert.match(entry.module ?? '', /^[a-zA-Z0-9_-]+[.]mjs$/, 'local plugin module must be a repository .mjs filename');
+    assert.match(entry.module ?? '', /^(?:[a-zA-Z0-9_-]+\/)?[a-zA-Z0-9_-]+[.]mjs$/,
+      'local plugin module must be a repository .mjs filename or directory entry');
     const source = join(directory, entry.module);
     if (!existsSync(source)) throw new Error('Unknown or missing local plugin module: ' + entry.module);
     assert.ok(typeof entry.modulePath === 'string' && isAbsolute(entry.modulePath) && entry.modulePath.endsWith('.mjs'), 'local plugin modulePath must be an absolute .mjs path');
     assert.ok(entry.config && typeof entry.config === 'object' && !Array.isArray(entry.config), 'local plugin config must be an object');
     assert.ok(!JSON.stringify(entry.config).includes('__jsExpr'), 'local plugin config must contain literal values');
     const path = resolve(entry.modulePath);
-    assert.ok(!ids.has(entry.id) && !paths.has(path), 'Duplicate local plugin id or modulePath');
+    assert.ok(!ids.has(entry.id), 'Duplicate local plugin id');
     ids.add(entry.id);
-    paths.add(path);
-    return { id: entry.id, path, source, contents: readFileSync(source, 'utf8'), stagePath: 'plugins/' + entry.id + '.mjs',
-      row: { id: entry.id, name: path, config: entry.config } };
+
+    function planFile(source, path, stagePath) {
+      assert.ok(!paths.has(path), 'Duplicate local plugin file target: ' + path);
+      paths.add(path);
+      return { path, source, stagePath, contents: readFileSync(source) };
+    }
+    const nested = entry.module.includes('/');
+    const entryFile = {
+      ...planFile(source, path, nested ? join('plugins', entry.id, basename(source)) : join('plugins', entry.id + '.mjs')),
+      id: entry.id, row: { id: entry.id, name: path, config: entry.config },
+    };
+    if (!nested) return [entryFile];
+
+    const sourceDir = dirname(source);
+    const files = [entryFile];
+    for (const relativePath of pluginFiles(sourceDir)) {
+      if (relativePath === basename(source)) continue;
+      files.push(planFile(join(sourceDir, relativePath), join(dirname(path), relativePath), join('plugins', entry.id, relativePath)));
+    }
+    return files;
   });
 }

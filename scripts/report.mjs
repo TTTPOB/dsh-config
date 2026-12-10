@@ -9,7 +9,7 @@ export function summarizeFiles(manifests, patches, localPlugins = []) {
     ...manifests.map(([path, contents]) => ({ path, kind: 'installation',
       changed: !existsSync(path) || !isDeepStrictEqual(readYaml(path), parseYaml(contents)) })),
     ...localPlugins.map(({ path, source, contents }) => ({ path, source, kind: 'local-plugin',
-      changed: !existsSync(path) || readFileSync(path, 'utf8') !== contents })),
+      changed: !existsSync(path) || !readFileSync(path).equals(contents) })),
     ...patches.map(([path, contents, meta]) => {
       const previous = existsSync(path) ? readFileSync(path, 'utf8') : '';
       // Compare meaning, not formatting: preserved rows are re-emitted by the YAML writer.

@@ -1,0 +1,1 @@
+Native tool calling is active. Issue independent tool calls together in one turn. Keep dependent calls in order. If the next step is already determined, don't spend a model round trip on it.

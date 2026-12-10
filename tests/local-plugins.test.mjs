@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { root, readYaml, renderMachine, validatePatch } from '../scripts/lib.mjs';
 import { planLocalPlugins } from '../scripts/local-plugins.mjs';
@@ -28,7 +28,7 @@ test('render/check plan and stage module source without importing modules, readi
   assert.deepEqual(row.entry, { id: 'ptc-raw-text-reminder', name: machine.localPlugins[0].modulePath, config: machine.localPlugins[0].config });
   assert.equal(checked.localPlugins.find(file => file.id === 'ptc-raw-text-reminder').source, join(root, 'plugins/ptc-raw-text-reminder.mjs'));
   const hmr = validatePatch(checked.rendered.home).find(row => row.entry.id === 'hmr');
-  assert.deepEqual(new Set(hmr.entry.config.root), new Set(checked.localPlugins.map(file => dirname(file.path))));
+  assert.deepEqual(new Set(hmr.entry.config.root), new Set(checked.localPlugins.filter(file => file.row).map(file => dirname(file.path))));
   assert.ok(hmr.entry.config.root.includes(dirname(machine.localPlugins[0].modulePath)));
   assert.ok(!existsSync(generatedDir));
   const cli = spawnSync(process.execPath, [join(root, 'scripts/dsh-config.mjs'), 'check', machinePath], { encoding: 'utf8' });
@@ -38,6 +38,28 @@ test('render/check plan and stage module source without importing modules, readi
   const staged = renderMachine(machinePath, 'local-plugin', undefined, { generatedDir });
   assert.equal(readFileSync(join(staged.output, 'plugins/ptc-raw-text-reminder.mjs'), 'utf8'), readFileSync(checked.localPlugins.find(file => file.id === 'ptc-raw-text-reminder').source, 'utf8'));
   assert.ok(!existsSync(machine.localPlugins[0].modulePath));
+});
+
+test('stage a directory plugin with its full tree and watch the mounted directory', t => {
+  const { dir, machine, machinePath } = fixture(t);
+  delete machine.deployment;
+  const destination = join(dir, 'home/plugins/prompt-rules');
+  const entry = { id: 'prompt-rules', module: 'prompt-rules/index.mjs', modulePath: join(destination, 'index.mjs'), config: { rules: [] } };
+  machine.localPlugins = [entry];
+  writeFileSync(machinePath, JSON.stringify(machine));
+  const { rendered, output } = renderMachine(machinePath, 'directory-plugin', undefined, { generatedDir: join(dir, 'generated') });
+  const rows = validatePatch(rendered.home).map(row => row.entry);
+  assert.deepEqual(rows.filter(row => row.name?.startsWith(destination)), [{ id: entry.id, name: entry.modulePath, config: entry.config }]);
+  assert.ok(rows.find(row => row.id === 'hmr').config.root.includes(destination));
+  const source = dirname(join(root, 'plugins', entry.module));
+  const tree = dir => readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter(file => file.isFile()).map(file => relative(dir, join(file.parentPath, file.name))).sort();
+  const sourceFiles = tree(source);
+  assert.ok(sourceFiles.some(path => dirname(path) !== '.'), 'fixture must contain a nested asset');
+  const staged = join(output, 'plugins', entry.id);
+  assert.deepEqual(tree(staged), sourceFiles);
+  for (const path of sourceFiles) assert.deepEqual(readFileSync(join(staged, path)), readFileSync(join(source, path)));
+  assert.ok(!existsSync(destination));
 });
 
 test('unknown/missing modules, traversal, duplicate targets and unsupported declarations fail before staging', t => {
