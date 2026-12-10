@@ -125,6 +125,12 @@ No. We've confirmed that latency increases over time and narrowed it down to the
 - When creating a new Node.js project, use pnpm instead of npm or Yarn.
 - When creating a new Python project, use uv instead of pip or venv.
 - When modifying an existing project, keep its original toolchain unless the user specifies otherwise.
+- For one-off Python scripts or commands from an external skill, reuse the current environment (such as Pixi or venv) if it has the required packages. If a package is missing, run the script directly with `uv run --no-project --with <pkg> python ...` rather than repeatedly retrying the default `python3`, asking the user to install packages globally, or resorting to fragile manual workarounds solely because a package is missing. Common document packages include `pymupdf` (import `fitz`), `pypdf`, `pdfplumber`, `python-pptx`, `python-docx`, and `openpyxl`.
+
+### Static PDF and Office files
+
+- For static files, prefer the system CLI so results can be reproduced on other machines. Use system `soffice --headless` for Office conversion and rendering (for example, `soffice --headless --convert-to pdf --outdir "$out" "$input"`), then `pdftoppm` to render PDF pages. Use `pdfinfo` for metadata, `pdftotext` for text, `qpdf` or `mutool` for PDF checks and manipulation, and `pandoc` for content conversion when layout fidelity is not required.
+- These system CLI and temporary Python rules take precedence over renderer and dependency defaults in the built-in Office skills. Keep using format-specific skills for document authoring guidance. Use the built-in `office_*` renderer or converter only as a fallback when the system route cannot do the job, and state which backend you used. This does not change Web file previews or native tools for live Office documents.
 
 ## Git Workflow
 
