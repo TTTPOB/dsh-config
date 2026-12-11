@@ -17,6 +17,9 @@ const claudeBlocked = { code: 'PI_AI_ERROR', message: 'native_tool_blocked: nati
 const nativeTool = 'list_resources';
 const agyBlockedMessage = toolName => `Model attempted a disabled native tool (${toolName}).`;
 const agyBlocked = { code: 'PI_AI_ERROR', message: `native_tool_blocked: ${agyBlockedMessage(nativeTool)}` };
+const invalidCallCode = 'upstream_invalid_tool_call';
+const invalidCallMessage = 'The model returned an invalid tool call.; last startup transport failure: Cloud Code relay fetchAvailableModels failed during streaming_body (BrokenPipeError; elapsed_ms=142; bytes_relayed=14947)';
+const agyInvalidCall = { code: 'PI_AI_ERROR', message: `${invalidCallCode}: ${invalidCallMessage}` };
 const delegated = Symbol('delegated');
 
 function fixture() {
@@ -35,6 +38,7 @@ function fixture() {
 
 for (const [label, failure, instruction, native] of [
   ['unavailable tool', unavailable, new RegExp(`tools\\.${tool}\\(`)],
+  ['agy invalid tool call', agyInvalidCall, /improperly formatted function call.*valid JSON matching/],
   ['agy blocked native tool', agyBlocked, new RegExp(`disabled native tool \\(${nativeTool}\\)`), true],
   ['Claude blocked native tool without a name', claudeBlocked, /disabled native tool\./, true],
 ]) {
@@ -59,19 +63,22 @@ for (const [label, failure, instruction, native] of [
 
 test('unrelated and aborted failures delegate without appending', async () => {
   const { attempt, calls } = fixture();
-  for (const message of ['upstream_error: failed', 'native_tool_blocked_extra: failed', 'upstream_error: native_tool_blocked: failed']) {
+  for (const message of [
+    'upstream_error: failed', 'native_tool_blocked_extra: failed', 'upstream_error: native_tool_blocked: failed',
+    `agy-gateway API error (502): {"code":"${invalidCallCode}"}`,
+  ]) {
     assert.equal(await attempt({ failure: { code: claudeBlocked.code, message } }), delegated);
   }
   assert.equal(await attempt({ signal: AbortSignal.abort() }), delegated);
   assert.deepEqual(calls, []);
 });
 
-test('the retry budget is shared by both failures and scoped to the session, turn and step', async () => {
+test('the retry budget is shared by tool rejection types and scoped to the session, turn and step', async () => {
   const { attempt, calls, session } = fixture();
-  for (const failure of [unavailable, agyBlocked, claudeBlocked]) {
+  for (const failure of [unavailable, agyBlocked, agyInvalidCall]) {
     assert.deepEqual(await attempt({ failure }), { kind: 'retry' });
   }
-  assert.equal(await attempt({ failure: agyBlocked }), delegated);
+  assert.equal(await attempt({ failure: agyInvalidCall }), delegated);
   assert.equal(calls.length, 3);
   assert.deepEqual(await attempt({ agent: { session: { ...session, id: 'another' } } }), { kind: 'retry' });
   assert.deepEqual(await attempt({ step: 4 }), { kind: 'retry' });
@@ -206,6 +213,7 @@ test('gateway tool rejections reach corrective hints rather than llm-retry', {
   const pending = [...cases,
     ['tool_protocol_error', 'Model called an unavailable tool: web_fetch.'], invalidPayload,
     ['native_tool_blocked', agyBlockedMessage('fetch')], invalidPayload,
+    [invalidCallCode, invalidCallMessage], invalidPayload,
   ];
   const requests = [];
   const server = createServer(async (req, res) => {
@@ -246,7 +254,7 @@ test('gateway tool rejections reach corrective hints rather than llm-retry', {
     assert.ok(finish.failure.message.includes(`${wireCode}: ${message}`), finish.failure.message);
     assert.equal(finish.failure.code, code, finish.failure.message);
   }
-  for (const [provider, hint] of [[claude, /tools\.web_fetch\(/], [agy, /disabled native tool \(fetch\)/]]) {
+  for (const [provider, hint] of [[claude, /tools\.web_fetch\(/], [agy, /disabled native tool \(fetch\)/], [agy, /improperly formatted function call/]]) {
     const initialRequests = requests.length;
     const agent = await ctx.agentLoop.create(randomUUID(), { provider, model });
     agent.followup(createUserMessage({ content: [{ type: 'text', text: 'Go.' }], source: { kind: 'user' } }));

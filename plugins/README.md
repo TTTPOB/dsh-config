@@ -153,7 +153,7 @@ NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 
 ## 工具调用纠错重试
 
-[tool-call-hint.mjs](<tool-call-hint.mjs>) 在 Host 层挂载一次，使用 `config: {}`。网关拒绝工具调用时，插件在重试前追加一条来源为 `tool-call-hint` 的英文用户消息。顶层工具不在 schema 中时，提示将 `run_code` 绑定写作 `tools.<name>(...)`；尝试调用禁用的原生工具时，提示只使用 schema 中列出的确切名称，并在错误文字提供工具名时指出该工具。被拒绝响应中的工具没有执行。
+[tool-call-hint.mjs](<tool-call-hint.mjs>) 在 Host 层挂载一次，使用 `config: {}`。网关拒绝工具调用时，插件在重试前追加一条来源为 `tool-call-hint` 的英文用户消息。顶层工具不在 schema 中时，提示将 `run_code` 绑定写作 `tools.<name>(...)`；尝试调用禁用的原生工具时，提示只使用 schema 中列出的确切名称，并在错误文字提供工具名时指出该工具。遇到 `agy-gateway` 的 SSE `upstream_invalid_tool_call` 时，提示按 schema 使用确切的工具名，并传入符合参数 schema 的有效 JSON。被拒绝响应中的工具没有执行。
 
 同一会话的同一轮和同一步最多因此重试三次。第四次匹配不追加消息，交给后续错误处理。
 
@@ -170,6 +170,7 @@ NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 - Klaude 两个网关的 `upstream_error` 改为 `SERVER`，按路由的重试策略重试。
 - `klaude-cl` 拒绝未开放工具的错误改为 `PI_AI_ERROR`。不改的话，内建分类器会把 `web_fetch` 里的 "fetch" 当成网络错误（`TRANSPORT`），`llm-retry` 会直接重发同一请求，[tool-call-hint](<tool-call-hint.mjs>) 就没有机会提示模型纠正工具名。
 - `agy-gateway` 的 `native_tool_blocked` 同样改为 `PI_AI_ERROR`，避免内建分类器因工具名含 `fetch` 或 `timeout` 而原样重发。追加提醒后再请求，才会给网关冷恢复时所需的新用户输入。
+- `agy-gateway` 的 `upstream_invalid_tool_call`（SSE 和 HTTP）改为 `PI_AI_ERROR`。原样重发只会重放已记录的失败；SSE 错误由 [tool-call-hint](<tool-call-hint.mjs>) 追加提示后重试。
 - `agy-gateway` 的瞬时故障（兼容 SSE `<code>: <message>` 与 HTTP `agy-gateway API error (<status>): {...}` 两种格式）改写为可重试错误码：`relay_transport_error` → `TRANSPORT`，`history_seed_failed` → `SERVER`。
 - `agy-gateway` 的 HTTP 429 与 `upstream_rate_limited` 改为不重试的 `PI_AI_ERROR`（订阅限流规则：遇到 429 立即停止），不影响其他 provider 的 429 重试行为。
 

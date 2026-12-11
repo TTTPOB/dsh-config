@@ -148,7 +148,7 @@ function renderedDefaultRules() {
   return rows.find(row => row.entry.id === name).entry.config.rules;
 }
 
-test('defaults rules classify agy-gateway SSE and HTTP failures without touching other providers 429', async () => {
+test('defaults rules classify agy-gateway SSE and HTTP failures without touching other providers', async () => {
   const stream = plugin(renderedDefaultRules());
   const rewrite = async (provider, code, message) => {
     const [chunk] = await Array.fromAsync(stream(provider, source(failure(code, message))));
@@ -172,6 +172,16 @@ test('defaults rules classify agy-gateway SSE and HTTP failures without touching
     ['PI_AI_ERROR', 'agy-gateway API error (409): {"code":"parked_turn_changed","message":"cannot settle a parked batch after history or settings change","status":409,"type":"gateway_error","retryable":false}', 'PI_AI_ERROR'],
   ]) {
     assert.equal(await rewrite('agy-gateway', inputCode, message), expected, message);
+  }
+
+  for (const [inputCode, message] of [
+    ['TRANSPORT', 'upstream_invalid_tool_call: The model returned an invalid tool call.; last startup transport failure: Cloud Code relay fetchAvailableModels failed during streaming_body (BrokenPipeError; elapsed_ms=142; bytes_relayed=14947)'],
+    ['SERVER', 'agy-gateway API error (502): {"code":"upstream_invalid_tool_call","message":"The model returned an invalid tool call.","status":502,"type":"gateway_error","retryable":false}'],
+  ]) {
+    assert.equal(await rewrite('agy-gateway', inputCode, message), 'PI_AI_ERROR', message);
+    for (const provider of ['klaude-openai', 'klaude-cl', 'deepseek-official']) {
+      assert.equal(await rewrite(provider, inputCode, message), inputCode, provider);
+    }
   }
 
   // Already-classified EMPTY_RESPONSE remains protected from rule rewrites.

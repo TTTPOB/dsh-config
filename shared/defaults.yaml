@@ -43,6 +43,10 @@ localPlugins:
         - providers: [agy-gateway]
           match: "^native_tool_blocked: "
           code: PI_AI_ERROR
+        # An identical resend replays the recorded failure; tool-call-hint recovers with new input.
+        - providers: [agy-gateway]
+          match: '^(?:upstream_invalid_tool_call:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"upstream_invalid_tool_call")'
+          code: PI_AI_ERROR
         - providers: [agy-gateway]
           match: '^(?:relay_transport_error:|agy-gateway API error \(\d+\): \{.*"code"\s*:\s*"relay_transport_error")'
           code: TRANSPORT

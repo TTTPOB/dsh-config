@@ -18,7 +18,8 @@ export function apply(ctx) {
   ctx.on('agent/request-error', async ({ agent, turn, step, failure, signal }, next) => {
     if (signal.aborted) return next();
     const tool = UNAVAILABLE_TOOL.exec(failure.message)?.[1];
-    if (!tool && !failure.message.startsWith(NATIVE_TOOL_BLOCKED)) return next();
+    const invalidToolCall = failure.message.startsWith('upstream_invalid_tool_call:');
+    if (!tool && !invalidToolCall && !failure.message.startsWith(NATIVE_TOOL_BLOCKED)) return next();
 
     const { session } = agent;
     const previous = retriesBySession.get(session.id);
@@ -28,7 +29,9 @@ export function apply(ctx) {
     const nativeTool = NAMED_NATIVE_TOOL.exec(failure.message)?.[1];
     const explanation = tool
       ? `you called "${tool}" as a top-level tool. It is not in your tool schema; if it is a run_code binding, call it inside run_code as tools.${tool}(...).`
-      : `you attempted to call a disabled native tool${nativeTool ? ` (${nativeTool})` : ''}. Use only the tools listed in your tool schema, with their exact names.`;
+      : invalidToolCall
+        ? 'your response contained an improperly formatted function call. Call only tools listed in your tool schema, by their exact names, with arguments that are valid JSON matching each tool\'s parameter schema.'
+        : `you attempted to call a disabled native tool${nativeTool ? ` (${nativeTool})` : ''}. Use only the tools listed in your tool schema, with their exact names.`;
     const text = `In turn ${turn}, step ${step}, your response was rejected because ${explanation} The whole response was discarded and no tool call in it ran.`;
     session.append('user/message', {
       id: randomUUID(), role: 'user', source: { kind: name },
