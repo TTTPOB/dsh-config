@@ -8,7 +8,7 @@ import { root, readDependencyCatalog, readYaml, renderMachine, validatePatch, we
 import { isolatedTest } from '../scripts/deployment.mjs';
 import { smokeFailure, smokeProviders, verifyToolCatalog, verifyDumpConfiguration, verifyPromptRendering } from '../scripts/profile-smoke-checks.mjs';
 import { runProfileSmoke, launchHost, runSmokeCommand, openSmokePage } from '../scripts/profile-smoke.mjs';
-import { probeInvalidCompression, createProbeAgent, rejectInactivePlugins } from '../scripts/profile-smoke-probe.mjs';
+import { probeInvalidCompression, createProbeAgent, rejectInactivePlugins, verifyQueryPeers } from '../scripts/profile-smoke-probe.mjs';
 
 function temporary(t) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-profile-smoke-test-'));
@@ -43,6 +43,28 @@ function catalog(team) {
 const runtimeRows = [{ id: 'ptc-runtime',
   name: '@deepseek-ai/dsh-ptc-runtime-node', config: { executionMode: 'per-call' } }];
 const assembly = { tools: [{ name: 'run_code' }], sections: [{ name: 'tools:sdk', text: 'tools.context_compress tools.context_boundaries' }] };
+
+test('query peers must resolve one entry even if the profile has a copy with the same version', t => {
+  const root = temporary(t);
+  const host = join(root, 'cli', 'package.json');
+  const profile = join(root, 'profile');
+  const install = directory => {
+    const dir = join(directory, 'node_modules', '@deepseek-ai', 'dsh-session-query');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ version: '1.0.0', main: 'index.js' }));
+    writeFileSync(join(dir, 'index.js'), '');
+  };
+  install(root);
+  const consumers = new Map([
+    ['@deepseek-ai/dsh-session-query-sqlite', join(root, 'sqlite', 'package.json')],
+    ['@deepseek-ai/dsh-api-session-controller', join(root, 'controller', 'package.json')],
+    ['@deepseek-ai/dsh-client-ui-sidechat', join(profile, 'sidechat', 'package.json')],
+  ]);
+  assert.deepEqual(verifyQueryPeers(host, consumers), [...consumers.keys()]);
+  install(profile);
+  consumers.set('@deepseek-ai/dsh-client-ui-sidechat', join(profile, 'second', 'package.json'));
+  assert.throws(() => verifyQueryPeers(host, consumers), /Inconsistent session query peer/);
+});
 
 test('smoke fails closed on optional plugin failures without disclosing the startup log', () => {
   assert.throws(() => rejectInactivePlugins('fixture (private-path): failed: private-value'), error => {

@@ -123,6 +123,19 @@ export function rejectInactivePlugins(warning) {
   throw new Error('Profile plugins did not activate');
 }
 
+// Resolve from the actual consumers after DSH has installed its profile resolution hooks.
+export function verifyQueryPeers(hostManifest, manifests) {
+  const query = '@deepseek-ai/dsh-session-query';
+  const entry = createRequire(hostManifest).resolve(query);
+  const consumers = ['@deepseek-ai/dsh-session-query-sqlite', '@deepseek-ai/dsh-api-session-controller',
+    '@deepseek-ai/dsh-client-ui-sidechat'];
+  for (const consumer of consumers) {
+    const manifest = manifests.get(consumer);
+    if (!manifest || createRequire(manifest).resolve(query) !== entry) throw new Error('Inconsistent session query peer');
+  }
+  return consumers;
+}
+
 async function inspect(ctx, config) {
   await ctx.loader.await();
   const hostRequire = createRequire(process.env.DSH_SMOKE_HOST_MANIFEST);
@@ -138,12 +151,15 @@ async function inspect(ctx, config) {
   const web = ctx.get('web');
   if (config.webDisabled) assert.ok(!web, 'MCP-only profile mounted Web');
   else assert.ok(web?.listProviders().fetch.some(provider => provider.id === 'firecrawl'), 'Missing Firecrawl Web provider');
+  const manifests = new Map();
   const packages = config.expectedPackages.map(expected => {
     const anchor = expected.profileOwned ? join(process.env.DSH_HOME, 'profiles/web/package.json') : process.env.DSH_SMOKE_HOST_MANIFEST;
     const selected = ctx.pluginPackages.packageOf(expected.name, pathToFileURL(anchor).href);
     assert.equal(selected?.version, expected.version, `${expected.name}: resolver selected an unexpected package version`);
+    manifests.set(expected.name, selected.manifestPath);
     return { name: expected.name, scope: expected.scope, version: selected.version };
   });
+  const queryPeers = verifyQueryPeers(process.env.DSH_SMOKE_HOST_MANIFEST, manifests);
   if (!(await ctx.skills.list()).some(skill => skill.name === 'session-stream')) throw new Error('Missing profile plugin skill session-stream');
   const roster = await ctx.agentPresets.list();
   const results = [];
@@ -190,7 +206,7 @@ async function inspect(ctx, config) {
     const messages = config.acp ? await load('@deepseek-ai/dsh-llm') : undefined;
     const acpInvalidCall = config.acp ? await probeInvalidCompression(ctx, handles[0].agent, messages) : undefined;
     const acpSuccessfulCall = config.acp ? await probeSuccessfulCompression(ctx, handles[0].agent, messages) : undefined;
-    return { presets: results, packages, webDisabled: config.webDisabled, loaded: true, modelRequests: 0, privateMachine: config.privateMachine ?? null,
+    return { presets: results, packages, queryPeers, webDisabled: config.webDisabled, loaded: true, modelRequests: 0, privateMachine: config.privateMachine ?? null,
       acpInvalidCall, acpSuccessfulCall };
   } finally {
     for (const handle of handles.reverse()) await handle.dispose();

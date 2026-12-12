@@ -242,6 +242,26 @@ test('unknown local modules fail live and offline previews without creating outp
   assert.ok(!existsSync(join(directory, 'generated')));
 });
 
+test('an exact CLI dependency fills a missing peer without replacing unrelated workspace extensions', t => {
+  const { machine } = fixture(t);
+  const runtimeVersion = '1.0.0-rc.3';
+  const selector = '@deepseek-ai/dsh@' + runtimeVersion;
+  const peer = { ...catalog.packages[0], resetSelectors: true, cliDependencyFor: runtimeVersion };
+  const selected = { runtimeVersion, packages: [peer] };
+  const live = readYaml(machine.deployment.globalWorkspacePath);
+  live.packageExtensions = { [selector]: { dependencies: { keep: '1.0.0' }, peerDependencies: { unrelated: '*' } } };
+  writeJson(machine.deployment.globalWorkspacePath, live);
+  const plan = input => deploymentTargets(machine, 'unused', input).globalWorkspace;
+  assert.deepEqual(plan({ ...selected, runtimeVersion: '1.0.0' }).packageExtensions, live.packageExtensions);
+  const candidate = withCandidates(selected, new Map([[peer.package, join(machine.deployment.home, 'candidate.tgz')]]));
+  const target = plan(candidate);
+  assert.deepEqual(target.packageExtensions[selector], { ...live.packageExtensions[selector],
+    dependencies: { keep: '1.0.0', [peer.package]: runtimeVersion } });
+  assert.equal(target.overrides[peer.package], candidate.packages[0].source);
+  assert.deepEqual(plan(selected).packageExtensions, target.packageExtensions);
+  assert.deepEqual(readYaml(machine.deployment.globalWorkspacePath), live);
+});
+
 test('managed runtime build policy converges without deleting unrelated approvals', () => {
   const installation = { globalWorkspace: { allowBuilds: { unrelated: false, koffi: false } } };
   const selected = { ...catalog, allowBuilds: { koffi: true, '@deepseek-ai/dsh-subprocess-local': true } };

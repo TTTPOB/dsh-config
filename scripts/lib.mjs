@@ -395,6 +395,10 @@ export function readDependencyCatalog() {
     assert.ok(['release', 'registry'].includes(item.policy), 'Invalid dependency policy');
     assert.match(item.version, exactVersion, 'Dependency version must be exact');
     assert.equal(typeof item.package, 'string', 'Missing package name');
+    if (item.cliDependencyFor !== undefined) {
+      assert.equal(item.scope, 'global-override', 'CLI dependencies require a global override');
+      assert.match(item.cliDependencyFor, exactVersion, 'CLI dependency runtime version must be exact');
+    }
     const key = item.scope + ':' + item.package;
     assert.ok(!keys.has(key), 'Duplicate managed dependency');
     keys.add(key);
@@ -504,6 +508,14 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
     }
   };
   merge(globalWorkspace, 'overrides', 'global-override');
+  for (const item of packages) {
+    if (!item.cliDependencyFor || item.cliDependencyFor !== catalog.runtimeVersion || !globalWorkspace.overrides?.[item.package]) continue;
+    // The extension supplies the missing edge. The existing override selects its source.
+    const extensions = globalWorkspace.packageExtensions ??= {};
+    const cli = extensions['@deepseek-ai/dsh@' + item.cliDependencyFor] ??= {};
+    cli.dependencies ??= {};
+    cli.dependencies[item.package] = item.cliDependencyFor;
+  }
   if (catalog.allowBuilds) globalWorkspace.allowBuilds = { ...globalWorkspace.allowBuilds, ...catalog.allowBuilds };
   // pnpm 11 otherwise rejects trusted Release overrides of transitive dependencies.
   if (entries.some(row => row.scope === 'global-override' && ['verified-release', 'local-candidate'].includes(row.status))) globalWorkspace.blockExoticSubdeps = false;

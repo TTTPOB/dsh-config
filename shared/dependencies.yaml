@@ -44,6 +44,8 @@ packages:
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-query"
     scope: global-override
+    # Conflicting peer versions prevent pnpm from supplying this to CLI plugins.
+    cliDependencyFor: 0.3.0-rc.1
     policy: release
     version: 0.3.0-rc.1-fork1
     reason: Awaiting verified release asset after isolated candidate validation.
