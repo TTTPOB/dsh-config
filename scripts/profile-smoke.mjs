@@ -6,12 +6,15 @@ import { createRequire } from 'node:module';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
-import { verifyDumpConfiguration } from './profile-smoke-checks.mjs';
+import { smokeFailure, verifyDumpConfiguration } from './profile-smoke-checks.mjs';
 import { readDependencyCatalog } from './lib.mjs';
 
 const { packageManager } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 export const allowBuilds = readDependencyCatalog().allowBuilds;
+
+// Only our own probe sends diagnostics pre-filtered by smokeFailure().
+class ProbeFailure extends Error {}
 
 export function prepareInstallation(testRoot, home) {
   const child = relative(testRoot, home);
@@ -132,7 +135,8 @@ export async function runProfileSmoke(testRoot, home, dependencies = {}) {
     const headers = await openSmokePage(host.url, request);
     const response = await request(new URL('/__dsh-config-smoke', host.url).href, { headers, signal: AbortSignal.timeout(120000) });
     const result = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(result));
+    if (response.status === 500 && typeof result.error === 'string') throw new ProbeFailure(result.error);
+    assert.equal(response.status, 200);
     assert.equal(result.presets.length, options.presets.length * 2);
     for (const id of options.presets) {
       assert.deepEqual(result.presets.filter(row => row.id === id).map(row => row.teamEnabled), [false, true],
@@ -168,8 +172,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     writeFileSync(reportPath, JSON.stringify(result, null, 2) + '\n', { mode: 0o600 });
     console.log(JSON.stringify(result, null, 2));
   } catch (error) {
-    writeFileSync(reportPath, JSON.stringify({ error: error.message }) + '\n', { mode: 0o600 });
-    console.error(error.message);
+    const diagnostic = error instanceof ProbeFailure ? error.message : smokeFailure(error);
+    writeFileSync(reportPath, JSON.stringify({ error: diagnostic }) + '\n', { mode: 0o600 });
+    console.error(diagnostic);
     process.exitCode = 1;
   }
 }

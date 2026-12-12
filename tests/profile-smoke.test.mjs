@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { root, readDependencyCatalog, readYaml, renderMachine, validatePatch, webDisabled, withoutExternalPrivateRows } from '../scripts/lib.mjs';
 import { isolatedTest } from '../scripts/deployment.mjs';
-import { smokeProviders, verifyToolCatalog, verifyDumpConfiguration, verifyPromptRendering } from '../scripts/profile-smoke-checks.mjs';
+import { smokeFailure, smokeProviders, verifyToolCatalog, verifyDumpConfiguration, verifyPromptRendering } from '../scripts/profile-smoke-checks.mjs';
 import { runProfileSmoke, launchHost, runSmokeCommand, openSmokePage } from '../scripts/profile-smoke.mjs';
 import { probeInvalidCompression, createProbeAgent } from '../scripts/profile-smoke-probe.mjs';
 
@@ -95,6 +95,19 @@ test('PTC wire tools include only the transport and configured native exceptions
   assert.throws(() => verifyToolCatalog('standard-ptc', schemas, { ...wire, tools: schemas }, { teamEnabled: false, nativeTools }), /PTC transport/);
   assert.throws(() => verifyToolCatalog('standard-ptc', schemas, { ...wire, tools: assembly.tools }, { teamEnabled: false, nativeTools }), /model-visible PTC tools/);
   assert.throws(() => verifyToolCatalog('standard-ptc', schemas, { ...wire, tools: [...wire.tools, { name: 'subagent' }] }, { teamEnabled: false, nativeTools }), /model-visible PTC tools/);
+});
+
+test('smoke diagnostics retain actionable positions without private paths, query strings or error details', () => {
+  const error = new Error('unsafe private diagnostic');
+  error.stack = [error.toString(), '    at plugin (file:///private/machine/plugins/entry.mjs:10:8)',
+    '    at https://host.invalid/index.js?secret=private:1:3', '    at /private/machine/other.js:33:2'].join('\n');
+  const line = smokeFailure(error);
+  assert.match(line, /entry\.mjs:10:8.*other\.js:33:2/);
+  assert.doesNotMatch(line, /private|machine|host\.invalid|secret/);
+  assert.match(smokeFailure(new Error('cannot get property "missing" without inject')), /missing.*without inject/);
+  const install = smokeFailure(new Error('private command\nERR_PNPM_FETCH_403: private URL'));
+  assert.match(install, /ERR_PNPM_FETCH_/);
+  assert.doesNotMatch(install, /private|URL/);
 });
 
 test('prompt rendering failures name the preset that would fail its first model request', () => {

@@ -85,7 +85,7 @@ ACP 配置回归使用[公开示例](<../examples/active-context-machine.yaml>)�
 | 裸 Node 导入缺 peer | Host resolver 与共享依赖布局，见[共享 peer 解析验收](install.md#共享-peer-解析验收) |
 | import 通过但工具未注册 | Loader 加载与真实工具行为 |
 
-组合 smoke 的 `profile-install` 步骤包括安装、启动 Host 和验收探针。`GET /__dsh-config-smoke` 返回 `500` 时，响应里是探针的错误信息；先读它，再查安装日志和 Host 日志。测试结束会清理临时日志；需要留证时，在忽略目录中的调试调用给 `isolatedTest` 注入 `execute` 回调，待命令结束后把 stdout／stderr 另存为私有 `profile-install.log`，并将 `DSH_CONFIG_TEST_ROOT` 下的 `host.log`、dump 与报告复制到私有暂存，再返回或抛出，保留正常自动清理。Host 日志可能包含 launch token，不得公开打印或提交。
+组合 smoke 的 `profile-install` 步骤包括安装、启动 Host 和验收探针。`GET /__dsh-config-smoke` 返回 `500` 时，响应只保留错误类别、可公开的短诊断和栈帧文件名行号。先用行号定位探针，再查私有安装日志和 Host 日志。会话历史插件使用 Unix socket；若路径过长，运行 `run-profile-smoke.mjs` 时设置短的 `TMPDIR=/tmp`，准备输入仍可放在较长的私有目录。测试结束会清理临时日志；需要留证时，在忽略目录中的调试调用给 `isolatedTest` 注入 `execute` 回调，待命令结束后把 stdout／stderr 另存为私有 `profile-install.log`，并将 `DSH_CONFIG_TEST_ROOT` 下的 `host.log`、dump 与报告复制到私有暂存，再返回或抛出，保留正常自动清理。Host 日志可能包含 launch token，不得公开打印或提交。
 
 ## 5. 发布与日用切换
 

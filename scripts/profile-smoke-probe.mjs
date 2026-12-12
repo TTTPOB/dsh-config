@@ -4,10 +4,10 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
-import { verifyPromptRendering, verifyToolCatalog } from './profile-smoke-checks.mjs';
+import { smokeFailure, verifyPromptRendering, verifyToolCatalog } from './profile-smoke-checks.mjs';
 
 export const name = 'dsh-config-profile-smoke';
-export const inject = ['loader', 'webServer', 'agents', 'agentPresets', 'agentDefaultModel', 'tools', 'progressiveTools', 'systemPrompt', 'ptcRuntime', 'pluginPackages', 'workspaceCordis', 'workspaceEnvrc', 'agentTeams', 'sidechat'];
+export const inject = ['loader', 'webServer', 'skills', 'agents', 'agentPresets', 'agentDefaultModel', 'tools', 'progressiveTools', 'systemPrompt', 'ptcRuntime', 'pluginPackages', 'workspaceCordis', 'workspaceEnvrc', 'agentTeams', 'sidechat'];
 
 export function apply(ctx, config) {
   let result;
@@ -19,7 +19,7 @@ export function apply(ctx, config) {
       response.end(JSON.stringify(value));
     } catch (error) {
       response.writeHead(500, { 'Content-Type': 'application/json' });
-      response.end(JSON.stringify({ error: error.message }));
+      response.end(JSON.stringify({ error: smokeFailure(error) }));
     }
   } }));
 }
@@ -119,11 +119,15 @@ async function inspect(ctx, config) {
   await ctx.loader.await();
   const hostRequire = createRequire(process.env.DSH_SMOKE_HOST_MANIFEST);
   const load = name => import(pathToFileURL(hostRequire.resolve(name)).href);
-  const [{ ToolStep }, { auditStartupEntries }, { assembleContextFor }, { renderPrompt, renderContextSnapshot }] = await Promise.all([
-    load('@deepseek-ai/dsh-tools/pipeline'), load('@deepseek-ai/dsh-app-boot'), load('@deepseek-ai/dsh-agent'),
+  const [{ Context }, { ToolStep }, { auditStartupEntries }, { assembleContextFor }, { renderPrompt, renderContextSnapshot }] = await Promise.all([
+    load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-tools/pipeline'), load('@deepseek-ai/dsh-app-boot'), load('@deepseek-ai/dsh-agent'),
     load('@deepseek-ai/dsh-system-prompt'),
   ]);
-  await auditStartupEntries(ctx.root, 'dsh-config profile smoke', () => {});
+  await auditStartupEntries(ctx[Context.root], 'dsh-config profile smoke', warning => {
+    if (warning.includes('Session stream socketPath must be an absolute path of at most')) {
+      throw new Error('Session stream socket path too long; use a shorter TMPDIR');
+    }
+  });
   for (const service of ['workspaceCordis', 'workspaceEnvrc', 'agentTeams']) {
     if (!ctx.get(service)) throw new Error(`Missing profile service: ${service}`);
   }

@@ -1,5 +1,22 @@
 import assert from 'node:assert/strict';
 
+// Never serialize raw stacks, assertion diffs, tool output, or private paths.
+export function smokeFailure(error) {
+  const frames = String(error?.stack ?? '').split('\n').filter(line => /^\s+at /.test(line))
+    .map(line => /(?:^|[/\\])([\w.-]+\.[cm]?[jt]s:\d+:\d+)\)?$/.exec(line)?.[1]).filter(Boolean).slice(0, 8);
+  const message = String(error?.message ?? '').split('\n')[0];
+  const safe = [
+    /^cannot get property "\w+" without inject$/,
+    /^Missing (?:profile service: \w+|Firecrawl Web provider|profile plugin skill session-stream|credits cache endpoint)$/,
+    /^(?:MCP-only profile mounted Web|Controlled credits must not activate quota sources|Session stream socket path too long; use a shorter TMPDIR)$/,
+    /^(?:@[\w.-]+\/)?[\w.-]+: resolver selected an unexpected package version$/,
+    /^[\w-]+: (?:missing [\w -]+|expected TypeScript function-body PTC runtime)$/,
+  ].some(pattern => pattern.test(message));
+  const kind = /^[\w.-]+Error$/.test(error?.name) ? error.name : 'Error';
+  const code = String(error?.message ?? '').match(/\bERR_PNPM_[A-Z0-9_]+\b/)?.[0];
+  return [safe ? message : code ?? kind, ...frames].join(' <- ');
+}
+
 export function verifyToolCatalog(id, schemas, assembly, { teamEnabled, acp = true, nativeTools = [] } = {}) {
   const names = schemas.map(tool => tool.name);
   assert.equal(new Set(names).size, names.length, `${id}: duplicate tool names`);
