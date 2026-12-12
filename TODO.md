@@ -16,7 +16,7 @@
 1. **兼容拦截**：原记录说 `verifiedCompatibility` 缺 `dsh-llm-pi-ai@0.2.2-rc.5-fork3` 会让 apply 回滚，这个判断不成立。实测 fork3 没有兼容冲突，三机 apply 的 post-install doctor 均为 `blocked=0`。
 2. **切换**：NAS → LLab3 → 工作站依次 host-switch 成功，均为 `[switch] done`。
 3. **验收**：三机解析到官方 `@earendil-works/pi-ai` 1.6.0，`error-code-rules` 已加载。用户在 NAS、LLab3 上用 klaude-openai 和 klaude-cl 试过，确认正常。切换后 klaude-cl 丢失会话 ID（见下表更正），已用 `session-id-header` 修复，热应用到三机。
-4. **收尾**：`TTTPOB/pi` 的 `dsh-release.yml` 已停用（`disabled_manually`）。
+4. **收尾**：`TTTPOB/pi` 已归档（2026-12-12）。归档前停用了 `dsh-release.yml` 和每天失败的 `Nix` 定时构建。
 
 ### 逐项依据
 

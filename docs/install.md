@@ -18,11 +18,11 @@ pnpm check --machine workstation
 
 | 包类型 | 安装方式 | 正式来源 |
 |---|---|---|
-| 官方同名 fork、Pi fork | pnpm 用户级全局 overrides | 精确 GitHub Release tarball URL |
+| 官方同名 fork | pnpm 用户级全局 overrides | 精确 GitHub Release tarball URL |
 | 独立个人插件 | 每个消费 profile 的 dependencies | 精确 GitHub Release tarball URL |
 | 官方运行时、普通库及明确允许的第三方插件 | 原有安装归属 | 精确 registry pin |
 
-离线命令使用机器 `installation.globalWorkspace` 和 `installation.webPackage` 中的 overrides、依赖及 bundles。Live update 的 overrides 和 profile 依赖以本机当前安装为基线；两种模式都由共用清单覆盖适用的受管项。清单的 `retiredGlobalOverrides` 显式删除已退休包的裸名与版本选择器；`resetSelectors: true` 把目标包的旧选择器归一为裸包名，避免旧核心／Pi／native pins 的版本选择器只匹配旧版依赖。删除清单条目本身不会删除安装中的 override。离线未声明 installation 时，已有机器以首次迁移快照作为输入。缺少精确资产的条目保留目标版本并阻塞正式更新，不回退本地来源，也不自动改用新版或旧版。Pi 的同版本多资产由清单明确选定唯一来源。包含受管 Release overrides 的全局目标 workspace 设置 `blockExoticSubdeps: false`，允许 pnpm 11 用选定 URL 替换间接依赖；此设置随安装声明应用，预览不改写真实 workspace。
+离线命令使用机器 `installation.globalWorkspace` 和 `installation.webPackage` 中的 overrides、依赖及 bundles。Live update 的 overrides 和 profile 依赖以本机当前安装为基线；两种模式都由共用清单覆盖适用的受管项。清单的 `retiredGlobalOverrides` 显式删除已退休包的裸名与版本选择器；`resetSelectors: true` 把目标包的旧选择器归一为裸包名，避免旧核心／native pins 的版本选择器只匹配旧版依赖。删除清单条目本身不会删除安装中的 override。离线未声明 installation 时，已有机器以首次迁移快照作为输入。缺少精确资产的条目保留目标版本并阻塞正式更新，不回退本地来源，也不自动改用新版或旧版。包含受管 Release overrides 的全局目标 workspace 设置 `blockExoticSubdeps: false`，允许 pnpm 11 用选定 URL 替换间接依赖；此设置随安装声明应用，预览不改写真实 workspace。
 
 清单中 `patchOnly: true` 的包保留 profile dependency，但移除重复的 profile bundle 激活；MCP Panel、mobile 等仍通过 bundle 贡献客户端行的包不受影响。共用插件与 preset 声明在 `$DSH_HOME/cordis.patch.yml`；真正 profile 特化的配置留在对应 profile patch。依赖安装在 profile 不表示配置属于该 profile。覆盖既有行的 `config` 是整个对象替换；保留该行需要的全部配置键和 `!!js` 表达式。
 
@@ -95,7 +95,7 @@ Word 的部署源是已提交的 [word.mjs](<../plugins/word.mjs>)；改动 Type
 
 ### pnpm 11 安装规则
 
-这些规则同时适用于正式安装声明、隔离安装与发布消费者测试；Pi 源码仓库继续使用它自身的 npm 工具链。
+这些规则同时适用于正式安装声明、隔离安装与发布消费者测试。
 
 - **Overrides 写在目标 `pnpm-workspace.yaml`。** pnpm 11 不使用旧的 package.json `pnpm.overrides` 承载方式。需要这些 overrides 的安装不能加 `--ignore-workspace`；本仓库自身依赖安装的 `--ignore-workspace` 不适用于 CLI／profile／消费者安装。
 - **明确声明 `allowBuilds`。** 按[依赖清单](<../shared/dependencies.yaml>)审查并允许实际需要的安装脚本，包括 `esbuild`、`koffi`、`node-pty` 和 `@deepseek-ai/dsh-subprocess-local` 的 spawn-helper postinstall；无脚本需求的消费者也显式写 `allowBuilds: {}`。保留无关既有审批，不靠全面放行或 `--ignore-scripts` 代替必需的 native 构建。
