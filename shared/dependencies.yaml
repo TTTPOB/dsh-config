@@ -14,6 +14,10 @@ verifiedCompatibility:
   "dsh-credits@0.4.5": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-agent-preset-registry@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-api-session-controller@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-client-remote-connection@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-jobs@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-jobs-local@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-tool-jobs@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-host-authentication-token@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-host-frontend-static@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-mcp-client@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
@@ -36,6 +40,31 @@ allowBuilds:
   electron-winstaller: false
   msgpackr-extract: false
 packages:
+  - package: "@deepseek-ai/dsh-jobs"
+    scope: global-override
+    cliDependencyFor: 0.3.0-rc.1
+    policy: release
+    version: 0.3.0-rc.1-fork1
+    reason: Awaiting verified release asset after isolated candidate validation.
+    resetSelectors: true
+  - package: "@deepseek-ai/dsh-jobs-local"
+    scope: global-override
+    policy: release
+    version: 0.3.0-rc.1-fork1
+    reason: Awaiting verified release asset after isolated candidate validation.
+    resetSelectors: true
+  - package: "@deepseek-ai/dsh-tool-jobs"
+    scope: global-override
+    policy: release
+    version: 0.3.0-rc.1-fork1
+    reason: Awaiting verified release asset after isolated candidate validation.
+    resetSelectors: true
+  - package: "@deepseek-ai/dsh-client-remote-connection"
+    scope: global-override
+    policy: release
+    version: 0.3.0-rc.1-fork1
+    reason: Awaiting verified release asset after isolated candidate validation.
+    resetSelectors: true
   - package: "@deepseek-ai/dsh-api-session-controller"
     scope: global-override
     policy: release
