@@ -193,6 +193,8 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   };
   const production = render();
   assert.deepEqual(production.find(row => row.id === exa.id), exa);
+  const apiEnabled = rows => rows.findLast(row => row.id === 'web-deepseek-api')?.disabled !== true;
+  assert.equal(apiEnabled(production), false);
   assert.ok(!production.some(row => row.config?.fetchProvider));
   machine.homePrivate = withoutExternalPrivateRows(machine.homePrivate);
   const controlled = render();
@@ -204,6 +206,10 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   const verify = () => verifyDumpConfiguration(dump, presets.map(row => row.config.id), undefined, undefined, true);
   dump.find(row => row.id === 'ptc-runtime').name = runtimeRows[0].name;
   verify();
+  const api = dump.find(row => row.id === 'web-deepseek-api');
+  delete api.disabled;
+  assert.throws(verify, /unexpectedly enables a Web backend/);
+  api.disabled = true;
   for (const preset of presets) {
     const row = preset.config.plugins.find(row => row.id === 'tool-web');
     delete row.disabled;
@@ -214,6 +220,7 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   machine.webPrivate = '- insert: []';
   delete machine.overrides.presetRows;
   const enabled = render();
+  assert.equal(apiEnabled(enabled), true);
   const selected = enabled.find(row => row.id === 'web').config.fetchProvider;
   assert.ok(smokeProviders(enabled, webDisabled(machine)).some(row => row.name === '@firecrawl/dsh-' + selected + '/fetch'));
 });

@@ -110,7 +110,7 @@ export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, 
     }
   }
   if (webDisabled) {
-    assert.ok(!entries.some(row => row.disabled !== true && (['web', 'web-fetch-http', 'web-search-deepseek'].includes(row.id)
+    assert.ok(!entries.some(row => row.disabled !== true && (['web', 'web-fetch-http', 'web-search-deepseek', 'web-deepseek-api'].includes(row.id)
       || row.name === '@firecrawl/dsh-firecrawl/fetch')), 'dump-config: MCP-only preset unexpectedly enables a Web backend');
   }
   const runtime = entries.find(row => row.id === 'ptc-runtime');
