@@ -11,6 +11,7 @@ retiredGlobalOverrides:
   - "@deepseek-ai/dsh-tool-executor-ptc"
   - "@earendil-works/pi-ai"
 verifiedCompatibility:
+  "dsh-credits@0.4.5": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-agent-preset-registry@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-host-authentication-token@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-host-frontend-static@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
