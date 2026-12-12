@@ -18,8 +18,8 @@ providers:
       maxRetries: 5
     api: openai-responses
     models:
-      - id: gpt-6.2-astra
-        name: GPT-6.2 Astra
+      - id: gpt-6.3-astra
+        name: GPT-6.3 Astra
         contextWindow: 500000
         maxTokens: 32000
         input:
