@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -251,6 +251,29 @@ test('preparation stages credential-free full preset input and an executable tar
   execFileSync(process.execPath, [join(root, 'scripts/dsh-config.mjs'), 'check', machinePath], { stdio: 'pipe' });
   const planned = renderMachine(machinePath, 'fixture', undefined, { stage: false });
   assert.ok(planned.localPlugins.every(file => file.path.startsWith(machine.deployment.home + '/')));
+  // Give only the subprocess fixture a live installation. Its normal dry run
+  // must still see the missing URLs after a successful candidate preview.
+  const live = structuredClone(machine);
+  const global = join(directory, 'pnpm-workspace.yaml');
+  const hostManifest = join(directory, 'package.json');
+  const profile = join(directory, 'web.package.json');
+  writeFileSync(global, JSON.stringify(machine.installation.globalWorkspace));
+  writeFileSync(hostManifest, JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.0.1' }));
+  writeFileSync(profile, JSON.stringify(machine.installation.webPackage));
+  live.deployment = { home: join(directory, 'live-home'), globalWorkspacePath: global, globalBinDir: join(directory, 'bin'),
+    hostManifest, profiles: { web: { packagePath: profile } } };
+  const livePath = join(directory, 'live.yaml');
+  writeFileSync(livePath, JSON.stringify(live));
+  const run = (command, ...args) => spawnSync(process.execPath, [join(root, 'scripts', command), ...args], { encoding: 'utf8' });
+  const candidate = run('preview-candidates.mjs', '--machine', livePath, assets);
+  assert.equal(candidate.status, 0, candidate.stderr);
+  const report = JSON.parse(candidate.stdout);
+  assert.deepEqual(new Set(report.entries.filter(row => row.status === 'local-candidate').map(row => row.name)), new Set(packages.keys()));
+  const formal = run('dsh-config.mjs', 'update', livePath, '--json');
+  const missing = new Set([...packages.values()].filter(item => !item.url).map(item => item.package));
+  assert.equal(formal.status, missing.size ? 2 : 0, formal.stderr);
+  assert.deepEqual(new Set(JSON.parse(formal.stdout).entries.filter(row => row.status === 'blocked-missing-release').map(row => row.name)), missing);
+  assert.ok(!existsSync(live.deployment.home));
   const rows = validatePatch(machine.deployment.smoke.homePatch).map(row => row.entry);
   for (const file of planned.localPlugins.filter(file => file.row)) {
     const row = rows.find(row => row.id === file.id);
@@ -268,6 +291,14 @@ test('preparation stages credential-free full preset input and an executable tar
     writeFileSync(join(env.DSH_CONFIG_TEST_ROOT, machine.deployment.smoke.resultFile), '{}');
     assert.notEqual(isolatedHome, machine.deployment.home);
     assert.ok(isolatedHome.startsWith(env.DSH_CONFIG_TEST_ROOT + '/'));
+    const global = readYaml(join(env.DSH_CONFIG_TEST_ROOT, 'installation/pnpm-workspace.yaml'));
+    const web = readYaml(join(isolatedHome, 'profiles/web/package.json'));
+    for (const { package: name, scope, version } of packages.values()) {
+      const source = scope === 'profile' ? web.dependencies[name] : global.overrides[name];
+      assert.ok(source.startsWith('file:' + env.DSH_CONFIG_TEST_ROOT + '/'), 'Smoke must own the source of ' + name);
+      const manifest = JSON.parse(execFileSync('tar', ['-xOf', source.slice(5), 'package/package.json']));
+      assert.deepEqual([manifest.name, manifest.version], [name, version]);
+    }
   }, { generatedDir: directory });
   assert.equal(isolated.cleaned, true);
   assert.ok(!existsSync(isolatedHome));

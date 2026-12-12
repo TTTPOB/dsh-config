@@ -4,8 +4,8 @@
 // --local package=/absolute/file.tgz replaces a managed package with an unpublished build for this
 // smoke only; the dependency catalog itself is never changed.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { readCandidates, tarballIdentity } from './candidate-assets.mjs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import { root, readYaml, readDependencyCatalog, renderMachine, validatePatch, resolvesFromProfile,
@@ -20,35 +20,26 @@ for (let index; (index = args.indexOf('--local')) >= 0;) {
   const spec = args.splice(index, 2)[1] ?? '';
   const path = spec.slice(spec.indexOf('=') + 1);
   assert.ok(spec.indexOf('=') > 0 && isAbsolute(path) && path.endsWith('.tgz') && existsSync(path), '--local expects package=/absolute/file.tgz');
-  locals.set(spec.slice(0, spec.indexOf('=')), path);
+  const name = spec.slice(0, spec.indexOf('='));
+  assert.ok(!locals.has(name), 'Duplicate --local package: ' + name);
+  locals.set(name, path);
 }
+assert.ok(args.length === 1 || args.length === 2, 'Expected a tarball directory and optional output directory');
 const tarballDir = resolve(args[0]);
 const output = resolve(args[1] ?? join(root, `generated/profile-smoke-input${privateMachine ? `-${privateMachine}` : ''}`));
 const catalog = structuredClone(readDependencyCatalog());
-const manifestOf = path => JSON.parse(execFileSync('tar', ['-xOf', path, 'package/package.json'], { encoding: 'utf8' }));
-const assets = new Map();
-for (const file of readdirSync(tarballDir).filter(name => name.endsWith('.tgz'))) {
-  const path = join(tarballDir, file);
-  const manifest = manifestOf(path);
-  assert.ok(!assets.has(manifest.name), `Duplicate tarballs: ${manifest.name}`);
-  assets.set(manifest.name, { path, version: manifest.version });
-}
-// A local build wins over the Release asset and its version becomes the expected one.
+const assets = readCandidates(tarballDir, catalog);
+// Only an explicit smoke override may change this disposable copy's expected version.
 for (const [name, path] of locals) {
-  const manifest = manifestOf(path);
+  const manifest = tarballIdentity(path);
   assert.equal(manifest.name, name, `--local tarball contains ${manifest.name}, not ${name}`);
   const items = catalog.packages.filter(item => item.package === name);
   assert.ok(items.length, `--local package is not managed: ${name}`);
   for (const item of items) item.version = manifest.version;
-  assets.set(name, { path, version: manifest.version });
+  assets.set(name, path);
 }
-const missing = [];
-for (const item of catalog.packages.filter(item => item.policy === 'release')) {
-  const asset = assets.get(item.package);
-  if (!asset) missing.push(item.package);
-  else assert.equal(asset.version, item.version, `Catalog/tarball version differs: ${item.package}`);
-}
-assert.equal(missing.length, 0, `Missing required smoke tarballs: ${missing.join(', ')}`);
+const missing = catalog.packages.filter(item => item.policy === 'release' && !item.url && !assets.has(item.package));
+assert.equal(missing.length, 0, `Missing required smoke tarballs: ${missing.map(item => item.package).join(', ')}`);
 mkdirSync(output, { recursive: true, mode: 0o700 });
 const machine = readYaml(join(root, 'examples/workstation-machine.yaml'));
 // Offline check/update need an explicit preview home; isolatedTest supplies its own temporary home.
@@ -125,8 +116,6 @@ machine.deployment.smoke = { cwd: root, resultFile: 'profile-smoke-report.json',
   homePatch: controlledHome, webPatch: controlledWeb };
 writeFileSync(machinePath, YAML.stringify(machine), { mode: 0o600 });
 const argv = [process.execPath, join(root, 'scripts/dsh-config.mjs'), 'test', machinePath];
-for (const name of new Set([...catalog.packages.filter(item => item.policy === 'release').map(item => item.package), ...locals.keys()])) {
-  argv.push('--tarball', `${name}=${assets.get(name).path}`);
-}
+for (const [name, path] of assets) argv.push('--tarball', `${name}=${path}`);
 writeFileSync(join(output, 'argv.json'), JSON.stringify(argv, null, 2) + '\n', { mode: 0o600 });
 console.log(`Prepared ${presets.length} presets and ${assets.size} tarballs (${locals.size} local). Next: node scripts/run-profile-smoke.mjs ${JSON.stringify(join(output, 'argv.json'))}`);

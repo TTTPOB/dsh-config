@@ -1,11 +1,21 @@
 # fork 开发与隔离成品测试
 
-源码仓库负责构建、功能回归和成品 smoke；本仓库负责把选定成品接入个人配置的隔离测试。正式安装使用精确 Release URL，本地 tarball 只用于测试副本。
+源码仓库负责构建、功能回归和成品 smoke；本仓库负责把选定成品接入个人配置的隔离测试。正式安装使用精确 Release URL。本地 tarball 可用于只读候选预览和隔离测试副本，不能用于正式 apply。
+
+## 在目标机预览未发布候选
+
+把待验证的 `.tgz` 放在同一目录，在目标机运行下列命令。分别使用本机的 `workstation`、`nas` 或 `server`，也可传入机器 YAML 的绝对路径；更换机器名不会连接远端。
+
+```sh
+NODE_OPTIONS=--max-old-space-size=4096 fnm exec --using 24.22.3 node scripts/preview-candidates.mjs --machine workstation "$TARBALL_DIR"
+```
+
+该命令按归档内的包名和精确版本匹配清单，不接受重复包或 registry 包。JSON 中 `local-candidate` 表示未验证发布的本地来源；`blocked-missing-release` 表示既无候选包又无发行地址。退出码 0 表示预览无阻塞，2 表示仍有缺失项，1 表示输入或环境有误。它没有 `--apply` 入口，不改变 `update` 的阻塞判断。
 
 ## 新功能从开发到上线
 
 1. **在新分支开发。** 在源码仓库跑相关测试，再用与 CI 相同的命令打包验证，例如 DSH 的 `node scripts/daily-driver.mjs prepare|verify|build|smoke <capability>`（见下节）。
-2. **用本地成品跑组合 smoke。** 下载当前全部 Release 资产到一个目录，再用 `--local` 换入刚打包、尚未发布的包，对两台机器的真实私有配置各跑一次：
+2. **用本地成品跑组合 smoke。** 目录中至少要有清单里尚无 URL 的全部 Release 包；已有正式 URL 的包可不提供本地副本。需要临时换入不同版本时显式使用 `--local`。准备输入不启动 Host，执行第二条命令前需取得独立 Host 授权：
 
    ```sh
    node scripts/prepare-profile-smoke.mjs "$TARBALL_DIR" --private workstation \

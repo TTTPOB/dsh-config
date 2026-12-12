@@ -1,5 +1,7 @@
 import test from 'node:test';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { previewCandidates } from '../scripts/preview-candidates.mjs';
+import { readCandidates, withCandidates } from '../scripts/candidate-assets.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, statSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -479,6 +481,62 @@ test('declaration drift alone does not change manifests or invoke the installer'
   assert.equal(report.summary.changed, 0);
   assert.equal(report.files.length, 0);
   assert.ok(report.declarationDrift.some(row => row.status === 'stale-declaration'));
+});
+
+function packCandidate(directory, file, name, version) {
+  mkdirSync(join(directory, 'package'), { recursive: true });
+  writeJson(join(directory, 'package/package.json'), { name, version });
+  execFileSync('tar', ['-czf', join(directory, file), '-C', directory, 'package']);
+}
+
+test('candidate preview uses live inputs only, isolates unpublished sources and leaves real updates blocked', async t => {
+  const { machine, machinePath, directory } = fixture(t);
+  const selected = { packages: catalog.packages.slice(0, 2).map(item => ({ ...item, policy: 'release', url: undefined, reason: 'pending' })) };
+  const args = ['--machine', machinePath, directory];
+  const targets = [machinePath, machine.deployment.globalWorkspacePath, machine.deployment.profiles.web.packagePath,
+    join(machine.deployment.home, 'cordis.patch.yml')];
+  const before = targets.map(read);
+  await assert.rejects(previewCandidates([...args, '--apply'], selected), /Usage/);
+  await assert.rejects(previewCandidates([...args, 'other-directory'], selected), /Usage/);
+  await assert.rejects(previewCandidates(args, selected), /No candidate/);
+  const [global, plugin] = selected.packages;
+  packCandidate(directory, 'one.tgz', global.package, global.version);
+  const partial = await previewCandidates(args, selected);
+  assert.equal(partial.blocked, 1);
+  assert.equal(partial.entries.find(row => row.name === plugin.package).status, 'blocked-missing-release');
+  packCandidate(directory, 'two.tgz', plugin.package, plugin.version);
+  const report = await previewCandidates(args, selected);
+  assert.equal(report.blocked, 0);
+  assert.equal(report.apply, false);
+  assert.equal(report.input, 'live');
+  assert.ok(report.entries.some(row => row.name === 'live-unrelated'));
+  assert.ok(!report.entries.some(row => row.name === 'declared-unrelated'));
+  assert.deepEqual(report.entries.filter(row => row.status === 'local-candidate').map(row => row.name), [global.package, plugin.package]);
+  assert.ok(!JSON.stringify(report).includes(directory));
+  const copy = withCandidates(selected, readCandidates(directory, selected));
+  const plan = deploymentTargets(machine, directory, copy);
+  assert.equal(plan.globalWorkspace.overrides['managed-runtime@1.0.0'], 'file:' + join(directory, 'one.tgz'));
+  assert.equal(plan.profiles.web.dependencies[plugin.package], 'file:' + join(directory, 'two.tgz'));
+  await assert.rejects(updateMachine(machinePath, 'test', true, { catalog: copy, doctor: () => assert.fail('must not inspect') }), /cannot be applied/);
+  assert.equal((await updateMachine(machinePath, 'test', false, { catalog: selected })).blocked, 2);
+  await assert.rejects(updateMachine(machinePath, 'test', true, { catalog: selected }), /Apply blocked/);
+  assert.deepEqual(targets.map(read), before);
+});
+
+test('candidate directory rejects wrong, ambiguous or unreadable package identities before discovery', async t => {
+  const directory = temporaryDirectory(t);
+  const args = ['--machine', join(directory, 'absent.yaml'), directory];
+  const item = catalog.packages[1];
+  writeFileSync(join(directory, 'bad.tgz'), 'not a package');
+  await assert.rejects(previewCandidates(args, catalog), /Cannot read package/);
+  packCandidate(directory, 'bad.tgz', 'unmanaged', item.version);
+  await assert.rejects(previewCandidates(args, catalog), /Not a managed Release/);
+  packCandidate(directory, 'bad.tgz', catalog.packages[0].package, catalog.packages[0].version);
+  await assert.rejects(previewCandidates(args, catalog), /Not a managed Release/);
+  packCandidate(directory, 'bad.tgz', item.package, item.version + '-other');
+  await assert.rejects(previewCandidates(args, catalog), /version differs/);
+  for (const name of ['bad.tgz', 'other.tgz']) packCandidate(directory, name, item.package, item.version);
+  await assert.rejects(previewCandidates(args, catalog), /Duplicate tarballs/);
 });
 
 test('preview and blocked apply cannot call installers or touch target files', async t => {

@@ -9,6 +9,8 @@ import YAML from 'yaml';
 import { verifyDumpConfiguration } from './profile-smoke-checks.mjs';
 import { readDependencyCatalog } from './lib.mjs';
 
+const { packageManager } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
 export const allowBuilds = readDependencyCatalog().allowBuilds;
 
 export function prepareInstallation(testRoot, home) {
@@ -22,8 +24,11 @@ export function prepareInstallation(testRoot, home) {
   const options = homePatch.flatMap(row => row.insert ?? [row]).find(row => row.id === 'profile-smoke-probe')?.config;
   assert.ok(options, 'Missing controlled profile-smoke-probe configuration');
   assert.equal(options.runtimeVersion, readDependencyCatalog().runtimeVersion, 'Smoke runtime must match the selected catalog');
+  // Allow same-day official DSH packages in these disposable projects only.
+  // pnpm rejects combining a package-name glob with a version constraint.
+  workspace.minimumReleaseAgeExclude = [...new Set([...(staged.minimumReleaseAgeExclude ?? []), '@deepseek-ai/*'])];
   writeFileSync(join(installation, 'package.json'), JSON.stringify({ name: 'dsh-profile-smoke', private: true,
-    type: 'module', packageManager: 'pnpm@11.28.5', dependencies: { '@deepseek-ai/dsh': options.runtimeVersion } }), { mode: 0o600 });
+    type: 'module', packageManager, dependencies: { '@deepseek-ai/dsh': options.runtimeVersion } }), { mode: 0o600 });
   writeFileSync(join(installation, 'pnpm-workspace.yaml'), YAML.stringify(workspace), { mode: 0o600 });
   const profile = join(home, 'profiles/web');
   // Profile dependencies need the same transitive overrides as the CLI installation.

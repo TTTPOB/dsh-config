@@ -9,6 +9,7 @@ import YAML from 'yaml';
 import { summarizeFiles, summarizeAgentsMd, formatDoctor } from './report.mjs';
 import { root, readYaml, readDependencyCatalog, resolveDependencyTargets, renderMachine, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, planAgentsMd } from './lib.mjs';
 import { resolveManagedHome } from './local-plugins.mjs';
+import { withCandidates } from './candidate-assets.mjs';
 
 import { normalizeDeployment } from './deployment-paths.mjs';
 export { normalizeDeployment } from './deployment-paths.mjs';
@@ -226,6 +227,9 @@ export async function rollbackMachine(machinePath, backup, dependencies = {}) {
 export async function updateMachine(machinePath, label, apply = false, dependencies = {}) {
   const machine = readYaml(machinePath);
   const catalog = dependencies.catalog ?? readDependencyCatalog();
+  if (apply && catalog.packages.some(item => item.policy === 'local-candidate')) {
+    throw new Error('Local candidates cannot be applied to an installation');
+  }
   if (apply && dependencies.offline) throw new Error('--offline cannot be combined with --apply');
   const live = !dependencies.offline;
   if (live) machine.deployment = normalizeDeployment(machine.deployment, dependencies.discovery);
@@ -355,7 +359,7 @@ export function isolatedTest(machinePath, label, tarballs = [], execute, { gener
     validatePatch(smoke.homePatch);
     validatePatch(smoke.webPatch);
   }
-  const catalog = structuredClone(readDependencyCatalog());
+  const catalog = readDependencyCatalog();
   const sources = new Map();
   for (const input of tarballs) {
     const separator = input?.indexOf('=') ?? -1;
@@ -363,12 +367,9 @@ export function isolatedTest(machinePath, label, tarballs = [], execute, { gener
     const name = input.slice(0, separator), path = input.slice(separator + 1);
     assert.ok(isAbsolute(path) && path.endsWith('.tgz') && existsSync(path), 'Missing absolute local tarball');
     assert.ok(catalog.packages.some(item => item.package === name), 'Tarball package is not managed');
-    sources.set(name, 'file:' + path);
+    assert.ok(!sources.has(name), 'Duplicate local tarball: ' + name);
+    sources.set(name, path);
   }
-  // Missing Release sources can be supplied only in this independent test copy.
-  const targets = deploymentTargets(machine, join(dirname(machinePath), 'snapshot'), catalog);
-  const blocked = targets.entries.filter(row => row.status.startsWith('blocked') && !sources.has(row.name));
-  if (blocked.length && !smoke.ownsInstallation) throw new Error(`Isolated test blocked: provide local tarballs for ${blocked.map(row => row.name).join(', ')}`);
   mkdirSync(generatedDir, { recursive: true, mode: 0o700 });
   const testRoot = mkdtempSync(join(generatedDir, 'dsh-isolated-'));
   try {
@@ -376,16 +377,14 @@ export function isolatedTest(machinePath, label, tarballs = [], execute, { gener
     const copiedTarballs = new Map();
     for (const [name, source] of sources) {
       const destination = join(testRoot, name.replaceAll('/', '-').replace('@', '') + '.tgz');
-      copyFileSync(source.slice(5), destination);
+      copyFileSync(source, destination);
       copiedTarballs.set(name, destination);
     }
-    for (const [name, path] of copiedTarballs) sources.set(name, 'file:' + path);
-    for (const row of targets.entries.filter(row => row.version)) {
-      if (!sources.has(row.name)) continue;
-      const object = row.scope === 'global-override' ? targets.globalWorkspace.overrides : targets.profiles[row.profile].dependencies;
-      const keys = row.scope === 'global-override' ? Object.keys(object).filter(key => key === row.name || key.startsWith(row.name + '@')) : [row.name];
-      for (const key of keys.length ? keys : [row.name]) object[key] = sources.get(row.name);
-    }
+    // Resolve local sources before merging selectors and selecting bundles. An
+    // unpublished Release has no URL to stage and must not remove its selectors.
+    const targets = deploymentTargets(machine, join(dirname(machinePath), 'snapshot'), withCandidates(catalog, copiedTarballs));
+    const blocked = targets.entries.filter(row => row.status.startsWith('blocked'));
+    if (blocked.length && !smoke.ownsInstallation) throw new Error(`Isolated test blocked: provide local tarballs for ${blocked.map(row => row.name).join(', ')}`);
     const home = join(testRoot, 'home');
     mkdirSync(join(home, 'profiles/web'), { recursive: true, mode: 0o700 });
     mkdirSync(join(testRoot, 'installation'), { mode: 0o700 });
