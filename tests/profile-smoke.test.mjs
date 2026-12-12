@@ -8,7 +8,7 @@ import { root, readDependencyCatalog, readYaml, renderMachine, validatePatch, we
 import { isolatedTest } from '../scripts/deployment.mjs';
 import { smokeFailure, smokeProviders, verifyToolCatalog, verifyDumpConfiguration, verifyPromptRendering } from '../scripts/profile-smoke-checks.mjs';
 import { runProfileSmoke, launchHost, runSmokeCommand, openSmokePage } from '../scripts/profile-smoke.mjs';
-import { probeInvalidCompression, createProbeAgent } from '../scripts/profile-smoke-probe.mjs';
+import { probeInvalidCompression, createProbeAgent, rejectInactivePlugins } from '../scripts/profile-smoke-probe.mjs';
 
 function temporary(t) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-profile-smoke-test-'));
@@ -44,13 +44,26 @@ const runtimeRows = [{ id: 'ptc-runtime',
   name: '@deepseek-ai/dsh-ptc-runtime-node', config: { executionMode: 'per-call' } }];
 const assembly = { tools: [{ name: 'run_code' }], sections: [{ name: 'tools:sdk', text: 'tools.context_compress tools.context_boundaries' }] };
 
+test('smoke fails closed on optional plugin failures without disclosing the startup log', () => {
+  assert.throws(() => rejectInactivePlugins('fixture (private-path): failed: private-value'), error => {
+    assert.match(smokeFailure(error), /^Profile plugins did not activate/);
+    assert.doesNotMatch(error.stack, /private-/);
+    return true;
+  });
+});
+
+test('a healthy boot payload cannot hide an unmounted mobile workbench', async () => {
+  await assert.rejects(openSmokePage('http://localhost/', async () => new Response('<script>window.__DSH_BOOT__={}</script>')),
+    /Mobile workbench did not mount/);
+});
+
 test('Web smoke exchanges the launch token and sends its cookie to the clean index', async () => {
   const urls = [];
   const headers = await openSmokePage('http://127.0.0.1:49152/?token=fixture', async (url, options) => {
     urls.push(url);
     if (urls.length === 1) return { status: 303, headers: new Headers({ 'set-cookie': 'fixture=value; HttpOnly', location: './' }) };
     assert.equal(options.headers.cookie, 'fixture=value');
-    return { status: 200, text: async () => '<script>window.__DSH_BOOT__={}</script>' };
+    return { status: 200, text: async () => '<meta name="dsh-mobile-install-name" content="fixture"><script>window.__DSH_BOOT__={}</script>' };
   });
   assert.equal(urls[1], 'http://127.0.0.1:49152/');
   assert.equal(headers.cookie, 'fixture=value');
@@ -233,7 +246,7 @@ test('smoke orchestration preserves workspace overrides, never ignores build pol
         assert.equal(request.redirect, 'manual');
         return Response.json({ views: credits });
       }
-      return { status: 200, text: async () => '<script>window.__DSH_BOOT__={}</script>',
+      return { status: 200, text: async () => '<meta name="dsh-mobile-install-name" content="fixture"><script>window.__DSH_BOOT__={}</script>',
         json: async () => ({ loaded: true, presets: teamModes.map(teamEnabled => ({ id: options.presets[0], teamEnabled })) }) };
     },
   };

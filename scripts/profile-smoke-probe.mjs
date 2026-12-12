@@ -115,6 +115,14 @@ export async function createProbeAgent(ctx, id, cwd) {
     setup: agentCtx => ctx.agentPresets.mount(agentCtx, id).then(() => undefined) });
 }
 
+// The CLI warns about nonessential failures; the controlled profile must activate every enabled row.
+export function rejectInactivePlugins(warning) {
+  if (warning.includes('Session stream socketPath must be an absolute path of at most')) {
+    throw new Error('Session stream socket path too long; use a shorter TMPDIR');
+  }
+  throw new Error('Profile plugins did not activate');
+}
+
 async function inspect(ctx, config) {
   await ctx.loader.await();
   const hostRequire = createRequire(process.env.DSH_SMOKE_HOST_MANIFEST);
@@ -123,11 +131,7 @@ async function inspect(ctx, config) {
     load('@deepseek-ai/cordis'), load('@deepseek-ai/dsh-tools/pipeline'), load('@deepseek-ai/dsh-app-boot'), load('@deepseek-ai/dsh-agent'),
     load('@deepseek-ai/dsh-system-prompt'),
   ]);
-  await auditStartupEntries(ctx[Context.root], 'dsh-config profile smoke', warning => {
-    if (warning.includes('Session stream socketPath must be an absolute path of at most')) {
-      throw new Error('Session stream socket path too long; use a shorter TMPDIR');
-    }
-  });
+  await auditStartupEntries(ctx[Context.root], 'dsh-config profile smoke', rejectInactivePlugins);
   for (const service of ['workspaceCordis', 'workspaceEnvrc', 'agentTeams']) {
     if (!ctx.get(service)) throw new Error(`Missing profile service: ${service}`);
   }

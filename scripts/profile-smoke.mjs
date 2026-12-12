@@ -95,7 +95,10 @@ export async function openSmokePage(url, request = fetch) {
     ? await request(new URL(login.headers.get('location') ?? '/', url).href, { headers, signal: AbortSignal.timeout(30000) })
     : login;
   assert.equal(page.status, 200, 'Isolated Web page did not open');
-  assert.match(await page.text(), /__DSH_BOOT__/, 'Missing supported Web boot payload');
+  const html = await page.text();
+  assert.ok(html.includes('__DSH_BOOT__'), 'Missing supported Web boot payload');
+  // Loader activation alone does not prove the nested webServer injection ran.
+  assert.ok(/<meta\b[^>]*\bname=["']dsh-mobile-install-name["']/i.test(html), 'Mobile workbench did not mount');
   return headers;
 }
 
