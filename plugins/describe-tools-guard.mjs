@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 
 export const name = "describe-tools-guard";
-export const inject = ["tools"];
+export const inject = ["progressiveTools"];
 
 const describe = "describe_tools";
 
@@ -53,9 +53,10 @@ export function apply(ctx) {
   ctx.on("tools/execute", async (exec, next) => {
     const names = exec.arguments?.names;
     if (exec.name !== describe || !exec.agent || !Array.isArray(names) || names.length === 0) return next();
+    const definitions = ctx.progressiveTools.definitions(exec.agent, exec.toolStep);
     const wanted = new Map();
     for (const toolName of names) {
-      const tool = ctx.tools.executable(toolName, exec.agent, exec.toolSet);
+      const tool = definitions.find(entry => entry.name === toolName);
       if (!tool) return next();
       wanted.set(toolName, structuredClone({ name: tool.name, description: tool.description,
         parameters: tool.parameters, output: tool.output.schema }));

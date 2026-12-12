@@ -1,13 +1,13 @@
 # Replace the old managed row so conservative updates cannot retain removed mode fields.
 - id: tools
   config: {}
-# The host registry stays mode-independent; each scope owns one executor.
-- id: tool-executor-native
+# The host registry stays mode-independent; each scope owns one root registry.
+- id: tool-registry-native
   disabled: true
-- id: tool-executor-ptc
+- id: tool-registry-ptc
   disabled: true
 - insert:
-    - id: progressive-native-executor
+    - id: progressive-native-registry
       name: dsh-progressive-tools/native
 # Edits and writes apply without a prior read of the target file.
 - id: fs-observation-policy
@@ -66,9 +66,6 @@
 - insert:
     - id: workspace-envrc-integration
       name: dsh-workspace-envrc/integration-plugin
-- insert:
-    - id: mcp-panel
-      name: dsh-mcp-panel
 # Appended after the base bundle so timeout, checkpoint and spill policies wrap its tool hooks.
 - insert:
     - id: secret-redact
@@ -272,17 +269,17 @@
             config:
               fetch: true
               searchTimeoutMs: 60000
-          - id: tool-executor-native
-            name: '@deepseek-ai/dsh-tool-executor-native'
+          - id: tool-registry-native
+            name: '@deepseek-ai/dsh-tool-registry-native'
             disabled: true
-          - id: tool-executor-ptc
-            name: '@deepseek-ai/dsh-tool-executor-ptc'
+          - id: tool-registry-ptc
+            name: '@deepseek-ai/dsh-tool-registry-ptc'
             disabled: true
-          - id: progressive-ptc-executor
+          - id: progressive-ptc-registry
             name: dsh-progressive-tools/ptc
             config:
               maxParallelSubCalls: 10
-              ptcNativeTools: [context_compress, mcp_probe]
+              ptcNativeTools: [context_compress]
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: true
@@ -299,8 +296,6 @@
 [[ preset("preset-standard-ptc", "standard-ptc", "日用", "功能完整的编码 Agent，支持文件编辑、Shell、网页检索、Skills、计划、子代理和工作流。", 5, false, none) ]]
 [[ preset("preset-standard-ptc-team", "standard-ptc-team", "兼容旧 Team 模式会话，日常不要选", "仅用于继续已有的旧 Team 模式会话。日常请选「日用」；需要任务看板时，在会话里开启 Team 模式。", 7, false, none) ]]
 [% if machine.features.sessionTools %]
-- id: tool-session-query
-  disabled: true
 - insert:
     - id: session-tools
       name: dsh-session-tools

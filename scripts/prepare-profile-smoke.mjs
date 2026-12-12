@@ -73,7 +73,7 @@ if (privateMachine) {
 }
 machine.installation = { globalWorkspace: { packages: ['.'] }, webPackage: { private: true,
   dependencies: Object.fromEntries(catalog.packages.filter(item => item.scope === 'profile').map(item => [item.package, item.version])),
-  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-web-mobile', 'dsh-mcp-panel'] } } } };
+  dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-web-mobile'] } } } };
 const machinePath = join(output, 'machine.yaml');
 writeFileSync(machinePath, YAML.stringify(machine), { mode: 0o600 });
 const { rendered, localPlugins } = renderMachine(machinePath, 'profile-smoke', catalog, { stage: false });
@@ -103,7 +103,7 @@ function controlledPatch(text) {
         entry.get('config').set('path', path);
       }
       // Load repository sources, not files deployed to the preview home.
-      const local = localPlugins.find(file => file.id === entry.get('id'));
+      const local = localPlugins.find(file => file.row && file.id === entry.get('id'));
       if (local) entry.set('name', local.source);
     }
   }

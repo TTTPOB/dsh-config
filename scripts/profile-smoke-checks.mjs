@@ -32,7 +32,7 @@ export function verifyToolCatalog(id, schemas, assembly, { teamEnabled, acp = tr
 }
 
 export function verifyPtcModelTools(id, schemas, assembly, nativeTools) {
-  // In 0.2.2 run_code is executor-owned, outside the registered capability schemas.
+  // Only the transport and direct exceptions belong on the wire.
   const modelTools = assembly.tools.map(tool => tool.name).sort();
   assert.ok(modelTools.includes('run_code'), `${id}: PTC transport is not model-visible`);
   for (const name of nativeTools) assert.ok(schemas.some(tool => tool.name === name), `${id}: missing native exception ${name}`);
@@ -57,8 +57,9 @@ export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, 
   for (const id of expectedPresets) {
     const preset = entries.find(row => row.name === '@deepseek-ai/dsh-agent-preset' && row.config.id === id);
     assert.ok(preset, `dump-config: missing preset ${id}`);
-    const executors = preset.config.plugins.filter(row => !row.disabled && /(?:executor|tool-presentation)/.test(row.id));
-    assert.deepEqual(executors.map(row => row.name), ['dsh-progressive-tools/ptc'], `${id}: expected one progressive PTC executor`);
+    const registries = preset.config.plugins.filter(row => !row.disabled &&
+      /^(?:@deepseek-ai\/dsh-tool-registry-|dsh-progressive-tools\/)(?:ptc|native)$/.test(row.name));
+    assert.deepEqual(registries.map(row => row.name), ['dsh-progressive-tools/ptc'], `${id}: expected one progressive PTC registry`);
     if (pressureDefault) {
       const compaction = preset.config.plugins.find(row => row.id === 'compaction');
       const acp = compaction?.config.find(row => row.id === 'active-context');

@@ -123,7 +123,7 @@ test('installed Loader + llm-pi-ai + llm-retry injects visible message once per 
   const pkg = id => `@deepseek-ai/dsh-${id}`;
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: Loader } = await load('@deepseek-ai/cordis-plugin-loader');
-  const { default: Include } = await load('@deepseek-ai/cordis-plugin-include');
+  const include = url(require.resolve('@deepseek-ai/cordis-plugin-include'));
   const { createUserMessage } = await load(pkg('llm'));
 
   const { rendered } = renderMachine(join(root, 'examples/workstation-machine.yaml'), 'agy-interrupt-guard-e2e', undefined, { stage: false });
@@ -193,15 +193,15 @@ test('installed Loader + llm-pi-ai + llm-retry injects visible message once per 
     apiKeyEnv: key,
     retryPolicy: { mode: 'normal', maxRetries: 2, backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 } },
   };
-  const core = ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'tool-executor-native', 'agent', 'agent-loop', 'llm-retry'];
+  const core = ['llm', 'session-store', 'session-data-persisted', 'session-projection', 'system-prompt', 'tools', 'tool-registry-native', 'agent', 'agent-loop', 'llm-retry'];
   writeFileSync(yaml, JSON.stringify([
-    ...core.map(id => ({ id, name: url(require.resolve(pkg(id))), ...(id === 'agent-loop' ? { config: { agents: [] } } : {}) })),
+    ...core.map(id => ({ id, name: url(require.resolve(pkg(id))) })),
     { id: 'llm-pi-ai', name: url(require.resolve(pkg('llm-pi-ai'))), config: { providers: { 'agy-gateway': baseProvider, 'klaude-openai': baseProvider } } },
     { id: 'error-code-rules', name: url(rulesPath), config: rulesConfig },
     { id: name, name: url(guardPath), config: guardConfig },
   ]));
   await ctx.plugin(Loader);
-  await ctx.plugin(Include, { path: url(yaml) });
+  await ctx.loader.root.update([{ id: 'test', name: include, config: { path: url(yaml) } }]);
   await ctx.loader.await();
 
   const model = klaudeProfile.models[0].id;

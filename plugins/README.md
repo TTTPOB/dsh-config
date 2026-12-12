@@ -60,11 +60,11 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 `grep` 提示来自 11 月 11–21 日的三机审计：ripgrep 拒绝了 152 次调用，其中 132 次报分组未闭合。
 
-子代理汇报规则要求先 `send_message` 再简短确认：rc.5 只自动送达子代理最后一轮的输出，写报告时若收到消息再开一轮，原报告可能丢失；最后一个动作是给父代理发消息时，完成通知会省略最终答复（[Activation settlement](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.5/packages/subagent/subagent/README.md#activation-settlement)）。委派段同时告诉父代理：看到“closing message is omitted”说明报告已在那条消息里，不要让子代理别发消息。
+子代理有后台 Job 在运行而无其他工作时，可以结束当前轮，等待完成通知唤醒。普通回复正文不会立即送达父代理；先收集结果，用 `send_message` 发送结论和证据，再简短确认。完成通知省略最终正文时，父代理应查看已收到的报告。
 
 ### agy-gateway
 
-provider 为 `agy-gateway` 时，先只保留网关模板和 `tools:sdk`（由网关仓库的已审阅 binding 单元重新渲染），去掉其余上游段和全部 context，再应用上面的通用规则，所以本仓库规则加入的段 agy 也能收到。只支持 TypeScript PTC，其他模式直接报错。最终文本通过 `prompt-rules/agy-approved` 事件交给网关插件，网关在发请求前逐字比对；后来的插件再改提示词会被拒绝。模板和单元默认从相邻的 `plugins/agy-gateway/prompt/` 读取，可用 `config.agyPromptDir`（绝对路径）指定。
+provider 为 `agy-gateway` 时，保留网关模板、侧边对话策略与撤销通知，以及 `tools:sdk`（由网关仓库的已审阅 binding 单元重新渲染），去掉其余上游段和全部 context，再应用上面的通用规则，所以本仓库规则加入的段 agy 也能收到。只支持 TypeScript PTC，其他模式直接报错。最终文本通过 `prompt-rules/agy-approved` 事件交给网关插件，网关在发请求前逐字比对；后来的插件再改提示词会被拒绝。模板和单元默认从相邻的 `plugins/agy-gateway/prompt/` 读取，可用 `config.agyPromptDir`（绝对路径）指定。
 
 ### 机器自定义规则
 
@@ -92,7 +92,7 @@ node scripts/dsh-config.mjs check --machine workstation
 node scripts/dsh-config.mjs update --machine workstation --offline
 ```
 
-设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 `package.json` 路径后，`prompt-rules-runtime` 和 `goal-policy` 会用真实 Loader 加载已安装的 executor 与 `tool-goal`，检查规则的选择、goal 原句的替换和卸载；不启动 Host，也不调用模型。server、nas 用各自机器名；check 和离线预览只读本地输入。
+设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 `package.json` 路径后，`prompt-rules-runtime` 和 `goal-policy` 会用真实 Loader 加载已安装的注册表与 `tool-goal`，检查规则的选择、goal 原句的替换和卸载；不启动 Host，也不调用模型。server、nas 用各自机器名；check 和离线预览只读本地输入。
 
 ## Skill 重载提醒
 

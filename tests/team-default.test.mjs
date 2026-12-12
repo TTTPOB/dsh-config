@@ -16,7 +16,7 @@ test('the first request in a fresh root session includes Team task-board tools',
   const resolve = name => url(require.resolve(`@deepseek-ai/dsh-${name}`));
   const { Context, Service } = await import(url(require.resolve('@deepseek-ai/cordis')));
   const { default: Loader } = await import(url(require.resolve('@deepseek-ai/cordis-plugin-loader')));
-  const { default: Include } = await import(url(require.resolve('@deepseek-ai/cordis-plugin-include')));
+  const include = url(require.resolve('@deepseek-ai/cordis-plugin-include'));
   const { LlmAdapter, createUserMessage } = await import(resolve('llm'));
   const folder = mkdtempSync(join(tmpdir(), 'team-default-'));
   const ctx = new Context();
@@ -30,18 +30,18 @@ test('the first request in a fresh root session includes Team task-board tools',
   const { rendered } = renderMachine(join(root, 'examples/workstation-machine.yaml'), 'team-default', undefined, { stage: false });
   const team = validatePatch(rendered.home).find(({ entry }) => entry.id === 'agent-team')?.entry;
   const config = {
-    'agent-loop': { agents: [] },
     'session-persistence-jsonl': { root: join(folder, 'sessions') },
     'agent-team': team?.config,
   };
-  const plugins = ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'tool-executor-native',
+  const plugins = ['llm', 'session-store', 'session-data-persisted', 'session-projection', 'system-prompt', 'tools', 'tool-registry-native',
     'agent', 'agent-loop', 'session-persistence-jsonl', 'subagent', 'agent-team', 'tool-agent-team'];
   const yaml = join(folder, 'cordis.yml');
   writeFileSync(yaml, JSON.stringify(plugins.map(id => ({ id, name: resolve(id), config: config[id] }))));
   await ctx.plugin(DirectoryFixture);
   await ctx.plugin(Loader);
-  await ctx.plugin(Include, { path: url(yaml) });
+  await ctx.loader.root.update([{ id: 'test', name: include, config: { path: url(yaml) } }]);
   await ctx.loader.await();
+
 
   const requests = [];
   class Adapter extends LlmAdapter {

@@ -100,7 +100,7 @@ async function loadAgentFixture(t, extra = []) {
   const pkg = id => `@deepseek-ai/dsh-${id}`;
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: Loader } = await load('@deepseek-ai/cordis-plugin-loader');
-  const { default: Include } = await load('@deepseek-ai/cordis-plugin-include');
+  const include = url(require.resolve('@deepseek-ai/cordis-plugin-include'));
   const { LlmAdapter, createUserMessage } = await load(pkg('llm'));
   const folder = mkdtempSync(join(tmpdir(), 'tool-call-hint-'));
   const ctx = new Context();
@@ -114,14 +114,14 @@ async function loadAgentFixture(t, extra = []) {
     return { id, name: url(modulePath), config };
   };
   const yaml = join(folder, 'cordis.yml');
-  const core = ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'tool-executor-native', 'agent', 'agent-loop', 'llm-retry'];
+  const core = ['llm', 'session-store', 'session-data-persisted', 'session-projection', 'system-prompt', 'tools', 'tool-registry-native', 'agent', 'agent-loop', 'llm-retry'];
   writeFileSync(yaml, JSON.stringify([
-    ...core.map(id => ({ id, name: url(require.resolve(pkg(id))), ...(id === 'agent-loop' ? { config: { agents: [] } } : {}) })),
+    ...core.map(id => ({ id, name: url(require.resolve(pkg(id))) })),
     localRow(name, {}),
     ...extra.map(({ id, local, config }) => local ? localRow(id, config) : { id, name: url(require.resolve(pkg(id))), config }),
   ]));
   await ctx.plugin(Loader);
-  await ctx.plugin(Include, { path: url(yaml) });
+  await ctx.loader.root.update([{ id: 'test', name: include, config: { path: url(yaml) } }]);
   await ctx.loader.await();
   return { ctx, LlmAdapter, createUserMessage };
 }

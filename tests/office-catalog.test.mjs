@@ -37,7 +37,7 @@ for (const [host, plugin, outputs, generic] of [
   const config=()=>plugin.Config['~standard'].validate({autoHide:false,catalogRefreshMs:100,catalogRetryInitialMs:5,catalogRetryMaxMs:20,helperToken:'synthetic'}).value;
   test(host+': registered Office arguments render usable types in the real PTC SDK', {skip:!process.env.DSH_CLI_PACKAGE}, async t=>{
     const runtime=createRequire(realpathSync(process.env.DSH_CLI_PACKAGE));
-    const renderer=runtime.resolve('@deepseek-ai/dsh-tool-executor-ptc/src/ts-types.ts');
+    const renderer=runtime.resolve('@deepseek-ai/dsh-tool-registry-ptc');
     const {jsonSchemaToTs}=await import(pathToFileURL(renderer).href);
     t.mock.method(globalThis,'fetch',async()=>Response.json(catalog(host,host==='PowerPoint'?['verify_slides']:[])));
     const {tools}=registry(t,plugin,config());

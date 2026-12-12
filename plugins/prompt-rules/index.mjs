@@ -49,8 +49,7 @@ export function apply(ctx, config = {}) {
     ctx.logger.info(`${key}=${count}`);
   }
 
-  // Assembled sections omit order numbers. Empty registry markers locate the
-  // slots without needing private registry state or evaluating facts twice.
+  // Each empty marker reserves an ordered slot for the assembly hook.
   const slots = new Set(rules.filter(rule => 'add' in rule).map(rule => rule.slot));
   for (const slot of slots) {
     const [anchor, offset] = SLOTS[slot];

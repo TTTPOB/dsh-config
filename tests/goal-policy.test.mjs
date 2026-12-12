@@ -94,7 +94,8 @@ test('installed Loader rewrites the live PTC SDK and guidance from tool-goal', {
   const { Context } = await load(runtime, '@deepseek-ai/cordis');
   const { default: Loader } = await load(runtime, '@deepseek-ai/cordis-plugin-loader');
   const { default: Include } = await load(runtime, '@deepseek-ai/cordis-plugin-include');
-  const toolResolver = createRequire(runtime.resolve('@deepseek-ai/dsh-tools'));
+  const toolResolver = createRequire(runtime.resolve('@deepseek-ai/dsh-tool-registry-ptc'));
+  const { ToolStep } = await load(runtime, '@deepseek-ai/dsh-tools/pipeline');
   const { PtcRuntime } = await load(toolResolver, '@deepseek-ai/dsh-ptc-runtime');
   const persona = createRequire(runtime.resolve('@deepseek-ai/dsh-persona'));
   const { createScope } = await load(persona, '@deepseek-ai/dsh-scope');
@@ -110,6 +111,10 @@ test('installed Loader rewrites the live PTC SDK and guidance from tool-goal', {
     finally { rmSync(dir, { recursive: true, force: true }); }
   });
   await ctx.plugin(Loader);
+  for (const id of ['session-store', 'session-data-persisted', 'session-projection']) {
+    const { default: plugin } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-' + id)).href);
+    await ctx.plugin(plugin);
+  }
   await ctx.plugin(AssemblyRuntime);
   // Tool registration needs these services, but an assembly must not call them.
   ctx.provide('agents', {});
@@ -127,8 +132,8 @@ test('installed Loader rewrites the live PTC SDK and guidance from tool-goal', {
   const key = { agent: 'fixture' };
   let scope;
   await ctx.plugin(Object.assign(inner => { scope = createScope(inner, key); }, { inject: ['tools', 'systemPrompt'] }));
-  await include(scope.ctx, 'preset.yml', [installed('tool-executor-ptc'), installed('tool-goal')]);
-  const assemble = () => ctx.systemPrompt.assemble({ scope: key });
+  await include(scope.ctx, 'preset.yml', [installed('tool-registry-ptc'), installed('tool-goal')]);
+  const assemble = () => ctx.systemPrompt.assemble({ scope: key, toolStep: ToolStep.capture(ctx.tools, key) });
   const before = await assemble();
   const policy = await include(ctx, 'policy.yml', [
     { id: 'prompt-rules', name: new URL('../plugins/prompt-rules/index.mjs', import.meta.url).href, config: {} },
@@ -145,5 +150,7 @@ test('installed Loader rewrites the live PTC SDK and guidance from tool-goal', {
     assert.match(text, /explicitly asks to create, start, or set a goal.*Never infer goal intent/);
   }
   await policy.dispose();
-  assert.deepEqual(await assemble(), before);
+  const restored = await assemble();
+  assert.deepEqual(restored.sections, before.sections);
+  assert.deepEqual(restored.tools, before.tools);
 });

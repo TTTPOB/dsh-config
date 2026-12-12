@@ -174,7 +174,10 @@ export function applyRules(presentation, facts, rules, { root = defaultRoot, hel
       const items = additions.get(slot);
       if (!items?.length) return [];
       const heading = SLOTS[slot][2];
-      return heading ? [heading, ...items] : items;
+      // RC1 sorts the result again by order, then name. Keep this slot inside
+      // [marker, marker + 1) so lexical names cannot reorder the guidance.
+      const rows = heading ? [heading, ...items] : items;
+      return rows.map((row, index) => ({ ...row, order: part.order + index / rows.length }));
     }),
     contexts: [...contexts.values()],
   };

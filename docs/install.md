@@ -24,7 +24,7 @@ pnpm check --machine workstation
 
 离线命令使用机器 `installation.globalWorkspace` 和 `installation.webPackage` 中的 overrides、依赖及 bundles。Live update 的 overrides 和 profile 依赖以本机当前安装为基线；两种模式都由共用清单覆盖适用的受管项。清单的 `retiredGlobalOverrides` 显式删除已退休包的裸名与版本选择器；`resetSelectors: true` 把目标包的旧选择器归一为裸包名，避免旧核心／native pins 的版本选择器只匹配旧版依赖。删除清单条目本身不会删除安装中的 override。离线未声明 installation 时，已有机器以首次迁移快照作为输入。缺少精确资产的条目保留目标版本并阻塞正式更新，不回退本地来源，也不自动改用新版或旧版。包含受管 Release overrides 的全局目标 workspace 设置 `blockExoticSubdeps: false`，允许 pnpm 11 用选定 URL 替换间接依赖；此设置随安装声明应用，预览不改写真实 workspace。
 
-清单中 `patchOnly: true` 的包保留 profile dependency，但移除重复的 profile bundle 激活；MCP Panel、mobile 等仍通过 bundle 贡献客户端行的包不受影响。共用插件与 preset 声明在 `$DSH_HOME/cordis.patch.yml`；真正 profile 特化的配置留在对应 profile patch。依赖安装在 profile 不表示配置属于该 profile。覆盖既有行的 `config` 是整个对象替换；保留该行需要的全部配置键和 `!!js` 表达式。
+清单中 `patchOnly: true` 的包保留 profile dependency，但移除重复的 profile bundle 激活；实验性侧边对话、mobile 等仍通过 bundle 贡献客户端行的包不受影响。共用插件与 preset 声明在 `$DSH_HOME/cordis.patch.yml`；真正 profile 特化的配置留在对应 profile patch。依赖安装在 profile 不表示配置属于该 profile。覆盖既有行的 `config` 是整个对象替换；保留该行需要的全部配置键和 `!!js` 表达式。
 
 模板不渲染界面拥有的字段（`.volatile()`）：设置页只能写这些字段，并写进 profile patch，模板再钉住它们就只会在下一次 apply 被覆盖。归属划分与列表见 [README 的配置归属](<../README.md#配置归属模板界面与机器>)。apply 写 patch 时保留 live 中模板不产生的行，删除由共用迁移和机器参数 `rowOps.<layer>.retire` 指定；锚点的作用范围、分层与限制见 [README 的 rowOps.retire](<../README.md#按-id-保留与删除顶层行rowopsretire>)。预览会列出保留行与生效的移除锚点。
 

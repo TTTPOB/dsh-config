@@ -19,9 +19,9 @@ export async function loadAgyProfile(dir) {
 
 export function projectAgy(assembly, { template, sdk, renderUnits }, warn, observe) {
   for (const name of unlistedSections(assembly.sections)) warn(name);
-  const sections = [{ name: 'agy-gateway:tool-use', interpolate: false, text: template }];
+  const sections = [{ name: 'agy-gateway:tool-use', order: assembly.sections[0].order, interpolate: false, text: template }];
   for (const part of assembly.sections) {
-    if (part.name.startsWith(slotMarker(''))) sections.push(part);
+    if (part.name.startsWith(slotMarker('')) || decisions.get(part.name) === 'passthrough') sections.push(part);
     else if (decisions.get(part.name) === 'keep') {
       sections.push({ ...part, interpolate: false, text: renderUnits(sdk, part.text, observe) });
     }

@@ -4,6 +4,7 @@ export const provider = 'agy-gateway';
 // so deployment-authored sections can be added by the same rules for all providers.
 export const decisions = new Map([
   ['tools:sdk', 'keep'],
+  ['sidechat:policy', 'passthrough'],
   ...[
     'harness:identity', 'harness:source', 'harness:web-surface',
     'deployment:persona-prefix', 'deployment:persona-suffix',

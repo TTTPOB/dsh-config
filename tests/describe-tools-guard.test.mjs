@@ -21,18 +21,17 @@ const history = (visible, logged = visible) => ({
 
 async function call(names, session, { parent, current = [search, fetch] } = {}) {
   const listeners = new Map();
-  const toolSet = {};
+  const toolStep = {};
   const agent = { session };
   Plugin.apply({
     on(event, handler) { listeners.set(event, handler); },
-    tools: { executable(name, scope, admission) {
+    progressiveTools: { definitions(scope, admission) {
       assert.equal(scope, agent);
-      assert.equal(admission, toolSet);
-      const entry = current.find(entry => entry.name === name);
-      if (entry) return { ...entry, output: { schema: entry.output } };
+      assert.equal(admission, toolStep);
+      return current.map(entry => ({ ...entry, output: { schema: entry.output } }));
     } },
   });
-  const exec = { name: "describe_tools", arguments: { names }, agent, toolSet, parent };
+  const exec = { name: "describe_tools", arguments: { names }, agent, toolStep, parent };
   const dispatched = [];
   const allow = async () => {
     dispatched.push(exec.arguments);

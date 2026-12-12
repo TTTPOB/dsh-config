@@ -8,7 +8,7 @@ import { applyRules, lintRules, slotMarker } from '../plugins/prompt-rules/engin
 import { unlistedSections } from '../plugins/prompt-rules/agy.mjs';
 import { apply, Config } from '../plugins/prompt-rules/index.mjs';
 
-const part = (name, text = name) => ({ name, text, interpolate: false });
+const part = (name, text = name) => ({ name, text, interpolate: false, order: 0 });
 const runtimeHeading = 'dsh-config:runtime-tooling-guidance';
 const runtimeText = rows => rows.filter(row => row.name === runtimeHeading || row.name.startsWith(runtimeHeading + ':'))
   .map(row => row.text).join('\n\n');
@@ -105,13 +105,13 @@ function mount(config, { services = {}, schemas = [] } = {}) {
       getSectionOrder: anchor => anchors[anchor],
       section: ({ order, name, text }) => registered.push([order, part(name, text)]),
     },
-    tools: { schemas: (_scope, tools) => tools ?? schemas },
+    tools: { getAll: () => schemas },
     logger: { warn: message => warnings.push(message), info() {} },
   }, config);
   return {
     warnings, approved,
     assemble: (entries, context = {}, contexts = []) => hook({}, context, async () => presentation(
-      [...entries, ...registered].sort(([a], [b]) => a - b).map(([, row]) => row), contexts,
+      [...entries, ...registered].sort(([a], [b]) => a - b).map(([order, row]) => ({ ...row, order })), contexts,
     )),
   };
 }
@@ -144,7 +144,7 @@ test('agy profile drops upstream/context text, uses reviewed renderer and preser
   const context = {
     agent: { options: { provider: 'not-active' }, session: { id: 'fixture-session', header: {} } },
     modelSelection: { provider: 'agy-gateway', model: 'selected' },
-    toolSet: [tool('subagent'), tool('wait_agent')],
+    toolStep: { declarations: [tool('subagent'), tool('wait_agent')] },
   };
   const run = () => policy.assemble([...sections, unrelated], context, [part('runtime')]);
   const result = await run();
@@ -154,6 +154,8 @@ test('agy profile drops upstream/context text, uses reviewed renderer and preser
     runtimeHeading, 'local:agy',
   ]);
   assert.equal(result.sections[0].text, 'provider opener');
+  assert.ok(result.sections.every((row, index) => Number.isFinite(row.order)
+    && (!index || row.order > result.sections[index - 1].order)), 'Core sorting must preserve AGY and runtime rule order');
   assert.equal(result.sections.find(row => row.name === 'tools:sdk').text, 'reviewed SDK ← live SDK');
   assert.ok(result.sections.every(row => row.interpolate === false));
   assert.deepEqual(policy.approved, [['prompt-rules/agy-approved', 'fixture-session', result.sections.map(row => row.text).filter(Boolean).join('\n\n')]]);
@@ -162,11 +164,16 @@ test('agy profile drops upstream/context text, uses reviewed renderer and preser
   const runtime = runtimeText(result.sections);
   assert.match(runtime, /closing message is omitted.*Never tell a subagent/);
   assert.match(runtime, /Don't call `wait_agent` or repeat `list_agents`/);
+  const side = { ...part('sidechat:policy', 'inspect without writing'), replacement: 'clear previous policy' };
+  const withSide = await policy.assemble([...sections, [502, side]], context);
+  assert.deepEqual(withSide.sections.find(row => row.name === side.name), { ...side, order: 502 });
+  const cleared = await policy.assemble([...sections, [502, { ...side, text: '' }]], context);
+  assert.equal(cleared.sections.find(row => row.name === side.name).replacement, side.replacement);
   writeFileSync(join(agyPromptDir, 'template.md'), 'new opener');
   assert.equal((await run()).sections[0].text, 'provider opener');
   assert.equal(policy.warnings.length, 1);
   assert.match(policy.warnings[0], /third-party:new/);
-  const withoutWait = await policy.assemble(sections, { ...context, toolSet: [tool('subagent')] });
+  const withoutWait = await policy.assemble(sections, { ...context, toolStep: { declarations: [tool('subagent')] } });
   assert.doesNotMatch(runtimeText(withoutWait.sections), /Don't call `wait_agent`/);
   assert.match(runtime, /stop unrelated work\.\n\nDon't call `wait_agent`/);
 });
@@ -176,11 +183,11 @@ test('child reporting requires live parent, owned continuable identity, and effe
   let parent = {}, seq = 4;
   const policy = mount({}, { services: {
     agents: { get: () => parent }, ptcRuntime: { language: 'python' },
-    sessionProjections: { snapshot: () => ({ values: { subagent: { mode: 'continuable', seq } } }) },
+    sessionProjections: { getProjections: () => ({ values: { subagent: { mode: 'continuable', seq } } }) },
     approval: { overrideOf: () => 'never', config: { policy: 'ask' } },
     agentTeams: { isEnabled() { throw Object.assign(new Error('unavailable'), { name: 'SubagentError', code: 'UNAUTHORIZED' }); } },
   } });
-  const run = async (toolSet, entries = sections.filter(([, row]) => row.name !== 'tool:goal')) => (await policy.assemble(entries, { agent, toolSet })).sections;
+  const run = async (declarations, entries = sections.filter(([, row]) => row.name !== 'tool:goal')) => (await policy.assemble(entries, { agent, toolStep: { declarations } })).sections;
   const report = runtimeText;
   const messaging = tool('send_message', { agent: {}, message: {} });
   const ptc = await run([messaging]);
@@ -200,13 +207,15 @@ test('runtime slot emits a single heading only when a matching paragraph has tex
   const slots = [{ id: 'optional', when: { hasTools: true }, target: 'section:optional', slot: 'runtime', add: 'contribution' }];
   assert.deepEqual(applyRules(assembly, { hasTools: false }, slots).sections, []);
   assert.deepEqual(applyRules(assembly, { hasTools: true }, [{ ...slots[0], add: '' }]).sections, []);
-  assert.deepEqual(applyRules(assembly, { hasTools: true }, slots).sections, [part(runtimeHeading, '## Runtime tooling'), part('optional', 'contribution')]);
+  const rows = applyRules(assembly, { hasTools: true }, slots).sections;
+  assert.deepEqual(rows.map(row => row.name), [runtimeHeading, 'optional']);
+  assert.ok(rows[0].order < rows[1].order && rows[1].order < assembly.sections[0].order + 1);
 });
 
 test('PTC string guidance follows the TypeScript SDK independently of the PTC marker', async () => {
   const sdk = [5000, part('tools:sdk', 'interface ToolArgsMap {}')];
   const policy = mount({}, { services: { ptcRuntime: { language: 'typescript' } } });
-  const { sections: result } = await policy.assemble([sdk], { toolSet: [tool('read')] });
+  const { sections: result } = await policy.assemble([sdk], { toolStep: { declarations: [tool('read')] } });
   assert.ok(result.some(row => row.name === 'dsh-config:ptc-string-guidance'));
   assert.match(runtimeText(result), /Native tool calling/);
   assert.doesNotMatch(runtimeText(result), /Promise.all/);
@@ -232,7 +241,7 @@ test('background capability needs an admitted launcher plus job output and cance
   const launcher = tool('bash', { run_in_background: { type: 'boolean' } });
   const output = tool('job_output', { job_id: {} });
   const cancel = tool('job_kill', { job_id: {} });
-  const run = async (toolSet, sections = []) => (await policy.assemble(sections, { toolSet })).sections;
+  const run = async (declarations, sections = []) => (await policy.assemble(sections, { toolStep: { declarations } })).sections;
   const contributes = rows => rows.some(row => row.name === 'fixture:jobs');
   assert.equal(contributes(await run([launcher, output, cancel])), true);
   assert.equal(contributes(await run([launcher, output])), false);

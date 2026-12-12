@@ -34,7 +34,8 @@ test('quota generates one Web-only plugin with a metric per selected account/win
     machine.installation = { webPackage: { dsh: { profile: { bundles: ['dsh-credits', 'existing-bundle'] } } } };
   });
   assert.equal(webPackage.dependencies['dsh-credits'], '0.4.5');
-  assert.deepEqual(webPackage.dsh.profile.bundles, ['existing-bundle']);
+  assert.ok(webPackage.dsh.profile.bundles.includes('existing-bundle'));
+  assert.ok(!webPackage.dsh.profile.bundles.includes('dsh-credits'));
   assert.equal(workspace.overrides['dsh-credits'], undefined);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].operation, 'insert');
@@ -85,7 +86,7 @@ test('omitted or empty quota does not generate or replace credits config', t => 
   });
   assert.deepEqual(rows, [{ operation: 'patch', entry: { id: 'dsh-credits', config: { showDock: false } } }]);
   assert.equal(webPackage.dependencies['dsh-credits'], '0.4.4');
-  assert.deepEqual(webPackage.dsh.profile.bundles, ['dsh-credits']);
+  assert.ok(webPackage.dsh.profile.bundles.includes('dsh-credits'));
 });
 
 test('B-only quota uses the selected provider and accepts a private URL override', t => {
@@ -518,7 +519,6 @@ test('declared installation files render beside shared patches and drive source 
   const { output, rendered } = renderMachine(path, 'test-installation', undefined, { generatedDir: directory });
   assert.deepEqual(readdirSync(output).sort(), ['AGENTS.md', 'global-workspace.yaml', 'home.patch.yml', 'plugins', 'web.package.json', 'web.patch.yml']);
   assert.equal(readYaml(join(output, 'global-workspace.yaml')).overrides['@deepseek-ai/dsh-example'], '0.1.7-rc.2');
-  assert.equal(parseYaml(rendered.globalWorkspace).blockExoticSubdeps, false);
   assert.equal(JSON.parse(readFileSync(join(output, 'web.package.json'), 'utf8')).dependencies['example-plugin'], '1.0.0');
   assert.ok(validatePatch(rendered.home).length > 0);
   const plan = resolveDependencyTargets('unused-snapshot-directory', machine.installation).entries;

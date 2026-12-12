@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { verifyPromptRendering, verifyToolCatalog } from './profile-smoke-checks.mjs';
 
 export const name = 'dsh-config-profile-smoke';
-export const inject = ['loader', 'webServer', 'agents', 'agentPresets', 'agentDefaultModel', 'tools', 'systemPrompt', 'ptcRuntime', 'pluginPackages', 'workspaceCordis', 'workspaceEnvrc', 'agentTeams'];
+export const inject = ['loader', 'webServer', 'agents', 'agentPresets', 'agentDefaultModel', 'tools', 'progressiveTools', 'systemPrompt', 'ptcRuntime', 'pluginPackages', 'workspaceCordis', 'workspaceEnvrc', 'agentTeams', 'sidechat'];
 
 export function apply(ctx, config) {
   let result;
@@ -119,8 +119,8 @@ async function inspect(ctx, config) {
   await ctx.loader.await();
   const hostRequire = createRequire(process.env.DSH_SMOKE_HOST_MANIFEST);
   const load = name => import(pathToFileURL(hostRequire.resolve(name)).href);
-  const [{ auditStartupEntries }, { assembleContextFor }, { renderPrompt, renderContextSnapshot }] = await Promise.all([
-    load('@deepseek-ai/dsh-app-boot'), load('@deepseek-ai/dsh-agent'),
+  const [{ ToolStep }, { auditStartupEntries }, { assembleContextFor }, { renderPrompt, renderContextSnapshot }] = await Promise.all([
+    load('@deepseek-ai/dsh-tools/pipeline'), load('@deepseek-ai/dsh-app-boot'), load('@deepseek-ai/dsh-agent'),
     load('@deepseek-ai/dsh-system-prompt'),
   ]);
   await auditStartupEntries(ctx.root, 'dsh-config profile smoke', () => {});
@@ -154,23 +154,19 @@ async function inspect(ctx, config) {
       const modelSelection = agent.model.current();
       for (const teamEnabled of [false, true]) {
         await ctx.agentTeams.setEnabled(agent, teamEnabled, signal);
-        const toolSet = await ctx.tools.resolve({ agent, modelSelection, signal });
-        try {
-          const context = { ...assembleContextFor(agent, signal), modelSelection, toolSet };
-          const assembly = await ctx.systemPrompt.assemble(context);
-          const schemas = ctx.tools.schemas(context.scope, toolSet);
-          for (const name of ['search_tools', 'describe_tools']) {
-            if (!schemas.some(tool => tool.name === name)) throw new Error(`${id}: missing profile plugin tool ${name}`);
-          }
-          const note = assembly.sections.some(section => section.name === 'team:collaboration-notes' && section.text.trim());
-          assert.equal(note, teamEnabled, `${id}: Team collaboration notes must follow Team mode`);
-          const prompt = verifyPromptRendering(id, () => ({ prompt: renderPrompt(assembly),
-            context: renderContextSnapshot(ctx.systemPrompt.refreshContext(assembly, context)) }));
-          const nativeTools = config.nativeTools[id];
-          results.push({ ...verifyToolCatalog(id, schemas, assembly, { teamEnabled, acp: config.acp, nativeTools }), prompt });
-        } finally {
-          toolSet.dispose();
+        const toolStep = ToolStep.capture(ctx.tools, agent);
+        const context = { ...assembleContextFor(agent, signal), modelSelection, toolStep };
+        const assembly = await ctx.systemPrompt.assemble(context);
+        const schemas = ctx.progressiveTools.definitions(context.scope, toolStep);
+        for (const name of ['search_tools', 'describe_tools']) {
+          if (!schemas.some(tool => tool.name === name)) throw new Error(`${id}: missing profile plugin tool ${name}`);
         }
+        const note = assembly.sections.some(section => section.name === 'team:collaboration-notes' && section.text.trim());
+        assert.equal(note, teamEnabled, `${id}: Team collaboration notes must follow Team mode`);
+        const prompt = verifyPromptRendering(id, () => ({ prompt: renderPrompt(assembly),
+          context: renderContextSnapshot(ctx.systemPrompt.refreshContext(assembly, context)) }));
+        const nativeTools = config.nativeTools[id];
+        results.push({ ...verifyToolCatalog(id, schemas, assembly, { teamEnabled, acp: config.acp, nativeTools }), prompt });
       }
       await ctx.agentTeams.setEnabled(agent, false, signal);
       const code = 'return { agents: await tools.list_agents({}) };';

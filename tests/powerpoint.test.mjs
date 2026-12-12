@@ -182,8 +182,8 @@ test('duplicate_slide aborts a stalled readback before the real Harness deadline
   await queueEntered;
   const definition=f.tools.get('powerpoint_duplicate_slide');
   let guard;
-  policy.apply({on(event,listener){assert.equal(event,'tools/execute');guard=listener;},tools:{get:()=>definition}});
-  const exec={name:definition.name,signal:new AbortController().signal};
+  policy.apply({on(event,listener){assert.equal(event,'tools/execute');guard=listener;}});
+  const exec={name:definition.name,definition,signal:new AbortController().signal};
   const pending=guard(exec,async()=>({isError:false,value:await definition.execute({slide_id:'255'},exec)}));
   const release=setTimeout(releaseQueue,120);
   t.after(()=>clearTimeout(release));

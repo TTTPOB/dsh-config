@@ -225,14 +225,18 @@ test("installed Loader registers and disposes hook; built-in root run_code execu
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(Loader);
+  for (const id of ['session-store', 'session-data-persisted', 'session-projection']) {
+    const { default: plugin } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-' + id)).href);
+    await ctx.plugin(plugin);
+  }
   const persona = createRequire(runtime.resolve("@deepseek-ai/dsh-persona"));
   const { default: SystemPrompt } = await import(pathToFileURL(persona.resolve("@deepseek-ai/dsh-system-prompt")).href);
   await ctx.plugin(SystemPrompt, {});
-  const ptcResolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc"));
+  const ptcResolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tool-registry-ptc"));
   const { PtcRuntime } = await import(pathToFileURL(ptcResolver.resolve("@deepseek-ai/dsh-ptc-runtime")).href);
-  const PtcExecutor = pathToFileURL(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc")).href;
+  const PtcRegistry = pathToFileURL(runtime.resolve("@deepseek-ai/dsh-tool-registry-ptc")).href;
   let executions = 0;
-  let nextOutcome = { logs: [], value: "fixture" };
+  let nextOutcome = { output: [{ type: "text", text: "test output" }] };
   class FixtureRuntime extends PtcRuntime {
     language = "typescript";
     isolation = "test";
@@ -243,9 +247,9 @@ test("installed Loader registers and disposes hook; built-in root run_code execu
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   await ctx.plugin(FixtureRuntime);
   await ctx.plugin(Tools);
-  const executorYaml = join(dir, "ptc.yml");
-  writeFileSync(executorYaml, JSON.stringify([{ id: "fixture-executor", name: PtcExecutor }]));
-  await ctx.plugin(Include, { path: pathToFileURL(executorYaml).href });
+  const registryYaml = join(dir, "ptc.yml");
+  writeFileSync(registryYaml, JSON.stringify([{ id: "fixture-registry", name: PtcRegistry }]));
+  await ctx.plugin(Include, { path: pathToFileURL(registryYaml).href });
   const modulePath = join(dir, "ptc-raw-text-reminder.mjs");
   copyFileSync(new URL("../plugins/ptc-raw-text-reminder.mjs", import.meta.url), modulePath);
   const yaml = join(dir, "cordis.yml");
@@ -256,19 +260,19 @@ test("installed Loader registers and disposes hook; built-in root run_code execu
     signal: new AbortController().signal,
   });
   const batch = await run(complex);
-  assert.equal(batch.results[0].result.isError, false);
-  assert.deepEqual(batch.results[0].result.value, { logs: [], result: "fixture" });
+  assert.equal(batch.results[0].result.isError, false, JSON.stringify(batch.results[0].result.content));
+  assert.deepEqual(batch.results[0].result.value, { logs: ["test output"] });
   assert.equal(batch.additionalContexts.length, 1);
   assert.ok(batch.additionalContexts[0].content[0].text.includes("do not rerun it"));
   assert.equal(executions, 1);
 
-  nextOutcome = { logs: [], error: { kind: "exception", message: "SyntaxError at 1:11: Unterminated raw string literal; close it with exactly 4 backticks." } };
+  nextOutcome = { output: [], error: { kind: "exception", message: "SyntaxError at 1:11: Unterminated raw string literal; close it with exactly 4 backticks." } };
   const rawFailed = await run("const x = @````unfinished");
   assert.equal(rawFailed.results[0].result.isError, true);
   assert.equal(rawFailed.additionalContexts[0].content[0].text, defaults.rawFailureText);
   assert.equal(executions, 2);
 
-  nextOutcome = { logs: [], value: "fixture" };
+  nextOutcome = { output: [{ type: "text", text: "test output" }] };
   await mounted.dispose();
   assert.equal((await run(complex)).additionalContexts.length, 0);
   assert.equal(executions, 3);

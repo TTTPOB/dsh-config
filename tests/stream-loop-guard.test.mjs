@@ -170,7 +170,7 @@ test('installed Loader retries with one logged hint and runs only the recovered 
   const pkg = name => `@deepseek-ai/dsh-${name}`;
   const { Context } = await load('@deepseek-ai/cordis');
   const { default: Loader } = await load('@deepseek-ai/cordis-plugin-loader');
-  const { default: Include } = await load('@deepseek-ai/cordis-plugin-include');
+  const include = url(require.resolve('@deepseek-ai/cordis-plugin-include'));
   const { LlmAdapter, createUserMessage } = await load(pkg('llm'));
   const { defineTool } = await load(pkg('tools'));
   const folder = mkdtempSync(join(tmpdir(), 'stream-loop-guard-'));
@@ -182,13 +182,13 @@ test('installed Loader retries with one logged hint and runs only the recovered 
   const modulePath = join(folder, 'guard.mjs');
   copyFileSync(new URL('../plugins/stream-loop-guard.mjs', import.meta.url), modulePath);
   const yaml = join(folder, 'cordis.yml');
-  const core = ['llm', 'session', 'session-projection', 'system-prompt', 'tools', 'tool-executor-native', 'agent', 'agent-loop'];
+  const core = ['llm', 'session-store', 'session-data-persisted', 'session-projection', 'system-prompt', 'tools', 'tool-registry-native', 'agent', 'agent-loop'];
   writeFileSync(yaml, JSON.stringify([
-    ...core.map(id => ({ id, name: url(require.resolve(pkg(id))), ...(id === 'agent-loop' ? { config: { agents: [] } } : {}) })),
+    ...core.map(id => ({ id, name: url(require.resolve(pkg(id))) })),
     { id: name, name: url(modulePath), config: {} },
   ]));
   await ctx.plugin(Loader);
-  await ctx.plugin(Include, { path: url(yaml) });
+  await ctx.loader.root.update([{ id: 'test', name: include, config: { path: url(yaml) } }]);
   await ctx.loader.await();
 
   const requests = [];

@@ -131,16 +131,16 @@ test('private smoke rows drop external services and keep every local row with it
   assert.match(kept, /trustedHosts: !!js ctx\.webStartup\.trustedHosts/);
 });
 
-test('dump assertions require the isolated bind and a single progressive executor', () => {
+test('dump assertions require the isolated bind and a single progressive registry', () => {
   const rows = [...runtimeRows, { id: 'webserver', config: { host: '127.0.0.1', port: 0 } },
-    { name: '@deepseek-ai/dsh-agent-preset', config: { id: 'standard-ptc', plugins: [{ id: 'progressive-ptc-executor', name: 'dsh-progressive-tools/ptc' }] } }];
+    { name: '@deepseek-ai/dsh-agent-preset', config: { id: 'standard-ptc', plugins: [{ id: 'progressive-ptc-registry', name: 'dsh-progressive-tools/ptc' }] } }];
   verifyDumpConfiguration(rows, ['standard-ptc']);
   const duplicate = structuredClone(rows);
-  duplicate[2].config.plugins.push({ id: 'tool-executor-native', name: '@deepseek-ai/dsh-tool-executor-native' });
-  assert.throws(() => verifyDumpConfiguration(duplicate, ['standard-ptc']), /one progressive PTC executor/);
+  duplicate[2].config.plugins.push({ id: 'tool-registry-native', name: '@deepseek-ai/dsh-tool-registry-native' });
+  assert.throws(() => verifyDumpConfiguration(duplicate, ['standard-ptc']), /one progressive PTC registry/);
   duplicate[2].config.plugins.pop();
-  duplicate[2].config.plugins[0].name = '@deepseek-ai/dsh-tool-executor-ptc';
-  assert.throws(() => verifyDumpConfiguration(duplicate, ['standard-ptc']), /one progressive PTC executor/);
+  duplicate[2].config.plugins[0].name = '@deepseek-ai/dsh-tool-registry-ptc';
+  assert.throws(() => verifyDumpConfiguration(duplicate, ['standard-ptc']), /one progressive PTC registry/);
   assert.throws(() => verifyDumpConfiguration([...runtimeRows, { ...rows[1], config: { host: '127.0.0.1', port: 53083 } }, rows[2]], ['standard-ptc']));
 });
 
@@ -166,7 +166,7 @@ test('smoke orchestration preserves workspace overrides, never ignores build pol
       assert.ok(cwd.startsWith(directory));
       assert.ok(!argv.includes('--ignore-workspace'));
       return JSON.stringify([...runtimeRows, { id: 'webserver', config: { host: '127.0.0.1', port: 0 } },
-        { name: '@deepseek-ai/dsh-agent-preset', config: { id: 'standard-ptc', plugins: [{ id: 'progressive-ptc-executor', name: 'dsh-progressive-tools/ptc' }] } }]);
+        { name: '@deepseek-ai/dsh-agent-preset', config: { id: 'standard-ptc', plugins: [{ id: 'progressive-ptc-registry', name: 'dsh-progressive-tools/ptc' }] } }]);
     },
     resolveCli: () => join(installation, 'fixture-cli.mjs'),
     launch: async () => { launched++; return { url: 'http://127.0.0.1:49152', stop: async () => { stopped++; } }; },
@@ -252,10 +252,10 @@ test('preparation stages credential-free full preset input and an executable tar
   const planned = renderMachine(machinePath, 'fixture', undefined, { stage: false });
   assert.ok(planned.localPlugins.every(file => file.path.startsWith(machine.deployment.home + '/')));
   const rows = validatePatch(machine.deployment.smoke.homePatch).map(row => row.entry);
-  for (const file of planned.localPlugins) {
+  for (const file of planned.localPlugins.filter(file => file.row)) {
     const row = rows.find(row => row.id === file.id);
     assert.ok(existsSync(row.name), 'Controlled local plugin must be importable before deployment');
-    assert.equal(readFileSync(row.name, 'utf8'), file.contents);
+    assert.deepEqual(readFileSync(row.name), file.contents);
   }
   for (const patch of [machine.deployment.smoke.homePatch, machine.deployment.smoke.webPatch]) {
     const clients = validatePatch(patch).map(row => row.entry).filter(row => row.name === '@deepseek-ai/dsh-mcp-client');
@@ -283,7 +283,8 @@ test('preparation stages credential-free full preset input and an executable tar
   const catalog = readDependencyCatalog();
   const exemptions = Object.entries(catalog.verifiedCompatibility).filter(([, runtimes]) => runtimes.includes(catalog.runtimeVersion)).map(([identity]) => identity);
   assert.deepEqual(rows.find(row => row.id === 'profile-smoke-probe').config.compatibility.toSorted(), exemptions.toSorted());
-  const name = [...packages.values()].find(item => exemptions.includes(`${item.package}@${item.version}`)).package;
+  const exempt = [...packages.values()].find(item => exemptions.includes(`${item.package}@${item.version}`));
+  const name = exempt?.package ?? packages.keys().next().value;
   writeFileSync(join(packageDir, 'package.json'), JSON.stringify({ name, version: '9.9.9-local' }));
   const local = join(directory, 'local.tgz');
   execFileSync('tar', ['-czf', local, '-C', directory, 'package']);

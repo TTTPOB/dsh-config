@@ -109,6 +109,10 @@ test('installed Loader mounts the file in one scope and disposes its sections', 
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(Loader);
+  for (const id of ['session-store', 'session-data-persisted', 'session-projection']) {
+    const { default: plugin } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-' + id)).href);
+    await ctx.plugin(plugin);
+  }
   await ctx.plugin(SystemPrompt, {});
   const key = { agent: 'with-prompt-file' };
   const scope = createScope(ctx, key);

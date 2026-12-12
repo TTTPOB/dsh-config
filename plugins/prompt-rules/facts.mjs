@@ -1,6 +1,6 @@
 function canReport(ctx, agent) {
   if (!agent) return false;
-  const identity = ctx.get('sessionProjections')?.snapshot(agent.session, ['subagent']).values.subagent;
+  const identity = ctx.get('sessionProjections')?.getProjections(agent.session, ['subagent']).values.subagent;
   return identity?.mode === 'continuable' && agent.session.isOwnSeq(identity.seq)
     && ctx.get('agents')?.get(agent.session.header.parentSession) !== undefined;
 }
@@ -16,14 +16,17 @@ function teamEnabled(ctx, agent) {
 }
 
 export function computeFacts(ctx, context, assembled) {
-  const { agent, modelSelection, scope, toolSet } = context;
+  const { agent, modelSelection, scope, toolStep } = context;
   const has = name => assembled.sections.some(section => section.name === name && section.text.trim());
   const ptc = has('tools:ptc-only');
   const hasSdk = has('tools:sdk');
   const sdk = ptc && hasSdk;
   const language = hasSdk ? ctx.get('ptcRuntime')?.language : undefined;
   const ptcLanguage = language === 'typescript' || language === 'python' ? language : undefined;
-  const visible = new Map(ctx.tools.schemas(scope, toolSet).map(tool => [tool.name, tool]));
+  // Root declarations only expose direct calls; progressive registries also own SDK bindings.
+  const definitions = ctx.get('progressiveTools')?.definitions(scope, toolStep)
+    ?? toolStep?.declarations ?? ctx.tools.getAll(scope);
+  const visible = new Map(definitions.map(tool => [tool.name, tool]));
   const tool = name => !ptc || sdk ? visible.get(name) : undefined;
   const props = name => tool(name)?.parameters?.properties;
   const backgroundJobs = Boolean(['bash', 'workflow'].some(name => props(name)?.run_in_background?.type === 'boolean')

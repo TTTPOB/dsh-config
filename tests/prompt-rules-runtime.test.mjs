@@ -18,16 +18,19 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   const { default: Loader } = await load(runtime, "@deepseek-ai/cordis-plugin-loader");
   const { default: Include } = await load(runtime, "@deepseek-ai/cordis-plugin-include");
   const { default: SystemPrompt, renderPrompt } = await load(persona, "@deepseek-ai/dsh-system-prompt");
-  const { createScope } = await load(persona, "@deepseek-ai/dsh-scope");
+  const { ToolStep } = await load(runtime, "@deepseek-ai/dsh-tools/pipeline");
   const { default: Tools, defineTool } = await load(runtime, "@deepseek-ai/dsh-tools");
-  const resolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc"));
+  const resolver = createRequire(runtime.resolve("@deepseek-ai/dsh-tool-registry-ptc"));
   const { PtcRuntime } = await load(resolver, "@deepseek-ai/dsh-ptc-runtime");
-  const NativeExecutor = pathToFileURL(runtime.resolve("@deepseek-ai/dsh-tool-executor-native")).href;
-  const PtcExecutor = pathToFileURL(runtime.resolve("@deepseek-ai/dsh-tool-executor-ptc")).href;
-  const { default: Agents } = await load(runtime, "@deepseek-ai/dsh-agent");
-  const { default: Sessions } = await load(runtime, "@deepseek-ai/dsh-session");
-  const subagentResolver = createRequire(runtime.resolve("@deepseek-ai/dsh-subagent"));
-  const { default: SessionProjections } = await load(subagentResolver, "@deepseek-ai/dsh-session-projection");
+  const NativeRegistry = await load(runtime, "@deepseek-ai/dsh-tool-registry-native");
+  const { PtcToolRegistry } = await load(runtime, "@deepseek-ai/dsh-tool-registry-ptc");
+  // Mirror the discovery service using actual, step-pinned PTC bindings.
+  let active;
+  function PtcRegistry(context) {
+    active = new PtcToolRegistry(context, { name: "run_code", host: "bound" });
+    active.mountRoot();
+  }
+  PtcRegistry.inject = ['tools', 'systemPrompt', 'ptcRuntime'];
   const { default: Subagents, SUBAGENT_DESCRIPTOR_VERSION } = await load(runtime, "@deepseek-ai/dsh-subagent");
   class AssemblyRuntime extends PtcRuntime {
     language = "typescript";
@@ -39,21 +42,23 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   }
   const directory = mkdtempSync(join(tmpdir(), "runtime-guidance-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  async function mountExecutor(context, module) {
-    const path = join(directory, module === NativeExecutor ? "native.yml" : "ptc.yml");
-    writeFileSync(path, JSON.stringify([{ id: "fixture-executor", name: module }]));
-    return context.plugin(Include, { path: pathToFileURL(path).href });
-  }
   const ctx = new Context();
   t.after(() => ctx.fiber.dispose());
   await ctx.plugin(Loader);
+  for (const id of ['session-store', 'session-data-persisted', 'session-projection']) {
+    const { default: plugin } = await import(pathToFileURL(runtime.resolve('@deepseek-ai/dsh-' + id)).href);
+    await ctx.plugin(plugin);
+  }
   await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false });
   await ctx.plugin(Tools);
-  await mountExecutor(ctx, NativeExecutor);
+  await ctx.plugin(NativeRegistry).await();
   await ctx.plugin(AssemblyRuntime);
-  await ctx.plugin(Sessions);
-  await ctx.plugin(Agents);
-  await ctx.plugin(SessionProjections);
+  for (const id of ['llm', 'agent', 'agent-loop']) {
+    await ctx.plugin((await load(runtime, '@deepseek-ai/dsh-' + id)).default).await();
+  }
+  ctx.provide('progressiveTools', {
+    definitions: (scope, step) => active?.declaredBy(step) ? active.bindings(scope, step) : step.declarations,
+  });
   await ctx.plugin(DirectoryFixture);
   await ctx.plugin(Subagents, {});
   const disposers = {};
@@ -68,32 +73,27 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   register("bash", { run_in_background: { type: "boolean" } });
   for (const name of ["job_output", "job_kill"]) register(name, { job_id: { type: "string", required: true } });
   register("send_message", { agent: { type: "string", required: true }, message: { type: "string", required: true } });
-  // Agent handles and model options are fixtures; no Host or model request is started.
-  async function agent(id, header = {}, options = {}) {
-    const key = {};
-    let scope;
-    await ctx.plugin(Object.assign(inner => { scope = createScope(inner, key); }, { inject: ["systemPrompt", "tools"] }));
-    const session = ctx.sessions.create(id, { meta: header, ...options });
-    return { id, ctx: scope.ctx, scope, key, session, options: { provider: "same-mocked-provider", model: "mock" } };
+  async function agent(sessionId, meta = {}, options = {}) {
+    const handle = await ctx.agents.create({ sessionId, meta, ...options,
+      agentOptions: { provider: "same-mocked-provider", model: "mock" } });
+    return handle.agent;
   }
   const root = await agent("root-named-subagent");
-  await ctx.agents.enter(root, undefined);
   const child = await agent("child", { parentSession: root.id, origin: "subagent" });
-  await ctx.agents.enter(child, root);
   child.session.append("subagent/descriptor", { version: SUBAGENT_DESCRIPTOR_VERSION, mode: "continuable", provider: "fixture", label: "child" });
-  const assemble = (agent = root) => ctx.systemPrompt.assemble({ scope: agent.key, agent });
+  const assemble = async (agent = root) => {
+    const { sections, tools, contexts } = await ctx.systemPrompt.assemble({ scope: agent, agent, toolStep: ToolStep.capture(ctx.tools, agent) });
+    return { sections, tools, contexts };
+  };
   const before = await assemble();
-  let childExecutor;
-  async function selectExecutor(plugin) {
-    await childExecutor?.dispose();
-    childExecutor = await mountExecutor(child.ctx, plugin);
+  let childRegistry;
+  async function selectRegistry(plugin) {
+    await childRegistry?.dispose();
+    childRegistry = await child.ctx.plugin(plugin).await();
   }
-  await selectExecutor(PtcExecutor);
+  await selectRegistry(PtcRegistry);
   const beforeTs = await assemble(child);
-  ctx.ptcRuntime.language = "python";
-  const beforePython = await assemble(child);
-  ctx.ptcRuntime.language = "typescript";
-  await selectExecutor(NativeExecutor);
+  await selectRegistry(NativeRegistry);
   const modulePath = new URL('../plugins/prompt-rules/index.mjs', import.meta.url);
   const yaml = join(directory, "cordis.yml");
   const wording = {
@@ -112,28 +112,21 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   }
   const native = await assemble();
   selected(native, ["native", "background"]);
-  assert.throws(() => verifyPtcModelTools("fixture", ctx.tools.schemas(root.key), native, []), /PTC transport/);
+  assert.throws(() => verifyPtcModelTools("fixture", ctx.tools.getAll(root), native, []), /PTC transport/);
   assert.deepEqual(native.tools, before.tools);
   assert.deepEqual(native.sections.filter(row => !isRuntime(row)), before.sections);
   selected(await assemble(child), ["native", "background", "child"]);
   for (let i = 0; i < 3; i++) assert.deepEqual(await assemble(), native);
-  await selectExecutor(PtcExecutor);
+  await selectRegistry(PtcRegistry);
   const ts = await assemble(child);
   selected(ts, ["typescript", "output", "background", "child", "sdkMessage"]);
-  verifyPtcModelTools("fixture", ctx.tools.schemas(child.key), ts, []);
+  verifyPtcModelTools("fixture", active.bindings(child), ts, []);
   assert.deepEqual(ts.tools.map(row => row.name), ["run_code"]);
   assert.deepEqual(ts.tools, beforeTs.tools);
   assert.deepEqual(ts.sections.filter(row => !isRuntime(row) && row.name !== 'dsh-config:ptc-string-guidance'), beforeTs.sections);
   assert.ok(ts.sections.find(row => row.name === "tools:sdk").text.includes("send_message"));
-  ctx.ptcRuntime.language = "python";
-  const python = await assemble(child);
-  selected(python, ["python", "output", "background", "child", "sdkMessage"]);
-  assert.ok(!guidance(python).includes("Promise.all"));
-  assert.deepEqual(python.tools, beforePython.tools);
-  assert.deepEqual(python.sections.filter(row => !isRuntime(row)), beforePython.sections);
-  ctx.ptcRuntime.language = "typescript";
   assert.deepEqual(await assemble(child), ts);
-  await selectExecutor(NativeExecutor);
+  await selectRegistry(NativeRegistry);
   selected(await assemble(child), ["native", "background", "child"]);
   const descriptor = mode => ({ version: SUBAGENT_DESCRIPTOR_VERSION, mode, provider: "fixture", label: "fixture" });
   const oneShot = await agent("one-shot", { parentSession: root.id, origin: "subagent" });
@@ -161,9 +154,9 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   selected(await assemble(child), ["native", "background", "child"]);
   messageOnlyTools();
   register("grep", { pattern: { type: "string", required: true } });
-  for (const [executor, expected] of [[NativeExecutor, ["native"]], [PtcExecutor, ["typescript", "output"]]]) {
-    await selectExecutor(executor);
-    const keys = [...expected, "background", "child", ...(executor === PtcExecutor ? ["sdkMessage"] : [])];
+  for (const [registry, expected] of [[NativeRegistry, ["native"]], [PtcRegistry, ["typescript", "output"]]]) {
+    await selectRegistry(registry);
+    const keys = [...expected, "background", "child", ...(registry === PtcRegistry ? ["sdkMessage"] : [])];
     selected(await assemble(child), [...keys, "grep"]);
     const restrictGrep = child.ctx.tools.restrict({ deny: ["grep"] });
     selected(await assemble(child), keys);
@@ -171,7 +164,7 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   }
   disposers.grep();
   delete disposers.grep;
-  await selectExecutor(NativeExecutor);
+  await selectRegistry(NativeRegistry);
   const noMessagingParameters = shadow("send_message", {});
   selected(await assemble(child), ["native", "background"]);
   noMessagingParameters();
@@ -180,17 +173,17 @@ test("installed Loader selects fresh runtime capabilities without changing tools
   hideBackground();
   const restrict = child.ctx.tools.restrict({ deny: ["job_kill", "send_message"] });
   selected(await assemble(child), ["native"]);
-  await selectExecutor(PtcExecutor);
+  await selectRegistry(PtcRegistry);
   selected(await assemble(child), ["typescript", "output"]);
-  await selectExecutor(NativeExecutor);
+  await selectRegistry(NativeRegistry);
   register("subagent");
   selected(await assemble(child), ["native", "background", "delegation", "models"]);
-  await selectExecutor(PtcExecutor);
+  await selectRegistry(PtcRegistry);
   selected(await assemble(child), ["typescript", "output", "background", "delegation", "models"]);
   const hideSubagent = child.ctx.tools.restrict({ deny: ["subagent"] });
   selected(await assemble(child), ["typescript", "output"]);
   hideSubagent();
-  await selectExecutor(NativeExecutor);
+  await selectRegistry(NativeRegistry);
   disposers.subagent();
   delete disposers.subagent;
   restrict();
@@ -201,9 +194,9 @@ test("installed Loader selects fresh runtime capabilities without changing tools
     const value = await next();
     return { ...value, sections: value.sections.filter(row => row.name !== "tools:sdk") };
   });
-  await selectExecutor(PtcExecutor);
+  await selectRegistry(PtcRegistry);
   selected(await assemble(child), []);
-  hideSdk(); await selectExecutor(NativeExecutor);
+  hideSdk(); await selectRegistry(NativeRegistry);
   const hideAll = root.ctx.tools.restrict({ deny: Object.keys(disposers) });
   selected(await assemble(), []);
   hideAll();

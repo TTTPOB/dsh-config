@@ -48,7 +48,7 @@ node scripts/dsh-config.mjs test --machine workstation \
 
 入口在独立临时目录中建立安装声明、受控 patch 和 tarball 副本，向子进程传入独立 `DSH_HOME`／`DSH_CONFIG_TEST_ROOT`，并在成功或失败结束后自动清理本次暂存。测试命令必须等待其子进程结束并负责停止自己启动的服务。受控 patch 使用测试会话路径、索引和端口；MCP／外部服务按测试需要禁用或改用测试目标。
 
-`prepare-profile-smoke.mjs` 生成的机器输入可直接运行 `check` 和离线 update 预览：`deployment.home` 指向输出目录下的预览 home，供共享本地插件路径解析，不安装该目录。隔离测试另用临时 home；受控 patch 从仓库源码加载本地插件，并在 Loader 求值前禁用外部 MCP。PTC 校验检查模型最终的 `assembly.tools`，其中应有 `run_code` 和配置的 native exceptions；`run_code` 由 executor 生成，不在能力注册表里。
+`prepare-profile-smoke.mjs` 生成的机器输入可直接运行 `check` 和离线 update 预览：`deployment.home` 指向输出目录下的预览 home，供共享本地插件路径解析，不安装该目录。隔离测试另用临时 home；受控 patch 从仓库源码加载本地插件，并在 Loader 求值前禁用外部 MCP。PTC 校验检查模型最终的 `assembly.tools`，其中应有 `run_code` 和配置的 native exceptions；通过同一 `ToolStep` 查询渐进注册表的 SDK 绑定，核验 Team 切换和作用域隔离。
 
 配置侧结果固定报告 `renderedConfigurationVerified: false`：它准备测试输入，不自动证明整份日用配置已经通过 Loader。消费副本的测试遇到缺失 Release 资产时，需要对应 tarball 才能继续；自建安装布局的 smoke 可聚焦验证自身组合，同时报告未解决的其他资产。
 
@@ -64,7 +64,7 @@ node --test tests/deployment-paths.test.mjs tests/deployment.test.mjs tests/conf
 
 ACP 配置回归使用[公开示例](<../examples/active-context-machine.yaml>)，检查每个生成 preset 的 Basic 行已禁用、ACP 在同一 isolation group、原生策略完整、默认提醒比例为最大上下文的 70%／65%、提醒 routes 为空。成品烟测由 ACP 源码仓库提供，使用 capture-capable Query 与 ACP tarball、仅安装 ACP 的 profile、干净 peer 布局和正式 Host resolver／Loader，直接以原文端点验证压缩；本地 tarball 只进入隔离测试，不写入正式来源。
 
-本地 ESM 插件有[声明与渲染测试](<../tests/local-plugins.test.mjs>)和[部署回滚测试](<../tests/deployment.test.mjs>)。将 `DSH_CLI_PACKAGE` 设置为已安装 CLI 的 manifest 绝对路径，可运行[提示词规则测试](<../tests/prompt-rules-runtime.test.mjs>)中的真实 Loader 用例：它使用临时 YAML 和该安装的 Native／PTC executor，验证规则的选择、作用域与卸载。未设置时跳过此用例。
+本地 ESM 插件有[声明与渲染测试](<../tests/local-plugins.test.mjs>)和[部署回滚测试](<../tests/deployment.test.mjs>)。将 `DSH_CLI_PACKAGE` 设置为已安装 CLI 的 manifest 绝对路径，可运行[提示词规则测试](<../tests/prompt-rules-runtime.test.mjs>)中的真实 Loader 用例：它使用临时 YAML 和该安装的 Native／PTC 注册表，验证规则的选择、作用域与卸载。未设置时跳过此用例。
 
 ## 4. 定位失败
 

@@ -359,14 +359,14 @@ test('installer output is already visible in the private log before the command 
 test('shared selections replace duplicate versions, preserve selectors and do not activate absent exclusive plugins', () => {
   const target = resolveDependencyTargets('unused', {
     globalWorkspace: { overrides: { 'managed-runtime@1.0.0': 'file:/private/old.tgz', other: '^3.0.0' } },
-    webPackage: { dependencies: { 'managed-plugin': 'file:/private/old.tgz', 'dsh-mcp-panel': '0.6.19' } },
+    webPackage: { dependencies: { 'managed-plugin': 'file:/private/old.tgz', 'unmanaged-plugin': '0.6.19' } },
   }, catalog);
   assert.equal(target.globalWorkspace.overrides['managed-runtime@1.0.0'], '2.0.0');
   assert.equal(target.globalWorkspace.overrides.other, '^3.0.0');
   assert.equal(target.profiles.web.dependencies['managed-plugin'], url);
   assert.ok(!('workstation-plugin' in target.profiles.web.dependencies));
   assert.ok(!target.entries.some(row => row.name === 'workstation-plugin'));
-  assert.equal(target.entries.find(row => row.name === 'dsh-mcp-panel').status, 'unmanaged-registry-pin');
+  assert.equal(target.entries.find(row => row.name === 'unmanaged-plugin').status, 'unmanaged-registry-pin');
   assert.ok(!JSON.stringify(target.entries).includes('/private/'));
 });
 
