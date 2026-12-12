@@ -382,6 +382,7 @@ export function readDependencyCatalog() {
   assert.equal(catalog.schemaVersion, 2, 'Dependency catalog requires schemaVersion: 2');
   if (catalog.runtimeVersion !== undefined) assert.match(catalog.runtimeVersion, exactVersion, 'Runtime version must be exact');
   assert.ok((catalog.retiredGlobalOverrides ?? []).every(name => typeof name === 'string' && name.length), 'Invalid retired overrides');
+  assert.ok((catalog.retiredProfileDependencies ?? []).every(name => typeof name === 'string' && name.length), 'Invalid retired dependencies');
   for (const enabled of Object.values(catalog.allowBuilds ?? {})) assert.equal(typeof enabled, 'boolean', 'Invalid build policy');
   const keys = new Set();
   for (const item of catalog.packages) {
@@ -394,7 +395,7 @@ export function readDependencyCatalog() {
     keys.add(key);
     if (item.policy === 'release' && item.url !== undefined) assert.match(item.url, releaseUrl, 'Invalid Release URL');
     if (item.policy === 'release' && !item.url) assert.equal(typeof item.reason, 'string', 'Missing asset reason required');
-    for (const flag of ['required', 'resetSelectors']) if (item[flag] !== undefined) assert.equal(typeof item[flag], 'boolean', `Invalid dependency flag: ${flag}`);
+    for (const flag of ['required', 'resetSelectors', 'bundle']) if (item[flag] !== undefined) assert.equal(typeof item[flag], 'boolean', `Invalid dependency flag: ${flag}`);
     if (item.profiles !== undefined) assert.ok(Array.isArray(item.profiles) && item.profiles.every(p => /^[a-zA-Z0-9_-]+$/.test(p)), 'Invalid profiles');
   }
   for (const [identity, runtimes] of Object.entries(catalog.verifiedCompatibility ?? {})) {
@@ -437,7 +438,7 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
     const scopeInput = input => scope === 'global-override' ? input?.globalWorkspace
       : profile === 'web' ? input?.webPackage : input?.profiles?.[profile];
     const installed = scopeInput(installation)?.[field];
-    const retiredOverrides = scope === 'global-override' ? catalog.retiredGlobalOverrides ?? [] : [];
+    const retiredOverrides = scope === 'global-override' ? catalog.retiredGlobalOverrides ?? [] : catalog.retiredProfileDependencies ?? [];
     if (live?.declaredInstallation != null) {
       const declared = scopeInput(live.declaredInstallation)?.[field] ?? {};
       const actual = installed ?? {};
@@ -455,7 +456,7 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
     for (const name of retiredOverrides) {
       for (const key of Object.keys(container[field]).filter(key => matchesDependencyKey(scope, name, key))) {
         delete container[field][key];
-        entries.push({ scope, name: key, status: 'retired-override', changed: true, target: '(removed)' });
+        entries.push({ ...location, name: key, status: profile ? 'retired-dependency' : 'retired-override', changed: true, target: '(removed)' });
       }
     }
     for (const item of relevantPackages) {
@@ -502,7 +503,15 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
     const patchOnly = new Set(packages.filter(item => item.scope === 'profile' && item.patchOnly
       && (!item.profiles || item.profiles.includes(profile))).map(item => item.package));
     const bundles = manifest.dsh?.profile?.bundles;
-    if (bundles) manifest.dsh.profile.bundles = bundles.filter(name => !patchOnly.has(name));
+    if (bundles) {
+      const retired = new Set(catalog.retiredProfileDependencies ?? []);
+      const selected = bundles.filter(name => !patchOnly.has(name) && !retired.has(name));
+      for (const item of packages) {
+        if (item.bundle && item.scope === 'profile' && (!item.profiles || item.profiles.includes(profile))
+          && manifest.dependencies?.[item.package] && !selected.includes(item.package)) selected.push(item.package);
+      }
+      manifest.dsh.profile.bundles = selected;
+    }
   }
   return { globalWorkspace, profiles, entries, ...(live ? { declarationDrift } : {}) };
 }

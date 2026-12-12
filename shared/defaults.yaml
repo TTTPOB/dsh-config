@@ -63,6 +63,11 @@ localPlugins:
 rowOps:
   home:
     retire:
+      - mcp-panel
+      - tool-executor-native
+      - tool-executor-ptc
+      - progressive-native-executor
+      - tool-session-query
       - runtime-tooling-guidance
       - team-collaboration-notes
       - ptc-string-guidance
