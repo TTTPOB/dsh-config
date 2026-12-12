@@ -511,13 +511,21 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
     merge(manifest, 'dependencies', 'profile', profile);
     const patchOnly = new Set(packages.filter(item => item.scope === 'profile' && item.patchOnly
       && (!item.profiles || item.profiles.includes(profile))).map(item => item.package));
+    const additions = packages.filter(item => item.bundle && item.scope === 'profile'
+      && (!item.profiles || item.profiles.includes(profile)) && manifest.dependencies?.[item.package]);
+    if (additions.length && !manifest.dsh?.profile?.bundles?.length) {
+      if (profile !== 'web') throw new Error('Missing base bundles for profile: ' + profile);
+      // An explicit bundle list replaces the CLI's shipped Web template.
+      manifest.dsh ??= {};
+      manifest.dsh.profile ??= {};
+      manifest.dsh.profile.bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'];
+    }
     const bundles = manifest.dsh?.profile?.bundles;
     if (bundles) {
       const retired = new Set(catalog.retiredProfileDependencies ?? []);
       const selected = bundles.filter(name => !patchOnly.has(name) && !retired.has(name));
-      for (const item of packages) {
-        if (item.bundle && item.scope === 'profile' && (!item.profiles || item.profiles.includes(profile))
-          && manifest.dependencies?.[item.package] && !selected.includes(item.package)) selected.push(item.package);
+      for (const item of additions) {
+        if (!selected.includes(item.package)) selected.push(item.package);
       }
       manifest.dsh.profile.bundles = selected;
     }

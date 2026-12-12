@@ -8,6 +8,11 @@ test('retiring a profile package removes stale bundle entries and adds an explic
     { package: 'extra', policy: 'registry', version: '1.2.3', scope: 'profile', profiles: ['web'], required: true, bundle: true },
   ] };
   const plan = input => resolveDependencyTargets('.', { globalWorkspace: {}, webPackage: input, profiles: { other: { dependencies: { old: '1.0.0' } } } }, catalog);
+  const empty = { private: true, dependencies: {} };
+  const initialized = plan(empty).profiles.web;
+  assert.deepEqual(initialized.dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'extra']);
+  assert.deepEqual(plan(initialized).profiles.web, initialized);
+  assert.equal(empty.dsh, undefined);
   const first = plan(webPackage);
   assert.deepEqual(first.profiles.web.dependencies, { stay: '2.0.0', extra: '1.2.3' });
   assert.deepEqual(first.profiles.web.dsh.profile.bundles, ['base', 'stay', 'extra']);
