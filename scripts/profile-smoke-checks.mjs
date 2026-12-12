@@ -52,7 +52,27 @@ export function verifyPromptRendering(id, render) {
   return { promptChars: rendered.prompt.length, contextChars: rendered.context.length };
 }
 
-export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, expectedBasic) {
+// An empty binding list alone activates the plugin's automatic discovery and
+// built-in adapters (including the user's OpenCode key file). Disable both.
+function offlineCredits(homeRows) {
+  const providers = homeRows.find(row => row.id === 'llm-pi-ai')?.config.providers ?? {};
+  const ids = new Set(['deepseek-official', 'deepseek-account', ...Object.keys(providers)]);
+  return { id: 'dsh-credits', name: 'dsh-credits', config: {
+    quotaSources: [
+      { id: 'deepseek', kind: 'balance', enabled: false },
+      { id: 'opencode-go', kind: 'usage', enabled: false },
+    ],
+    providerQuotas: [...ids].map(providerId => ({ providerId, enabled: false })),
+  } };
+}
+
+export function smokeProviders(homeRows, webDisabled) {
+  const rows = [offlineCredits(homeRows)];
+  if (!webDisabled) rows.push({ id: 'firecrawl-fetch-smoke', name: '@firecrawl/dsh-firecrawl/fetch', config: { apiKey: '<FIRECRAWL_API_KEY>' } });
+  return rows;
+}
+
+export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, expectedBasic, webDisabled = false) {
   const entries = rows.flatMap(row => row.insert ?? [row]);
   for (const id of expectedPresets) {
     const preset = entries.find(row => row.name === '@deepseek-ai/dsh-agent-preset' && row.config.id === id);
@@ -60,6 +80,10 @@ export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, 
     const registries = preset.config.plugins.filter(row => !row.disabled &&
       /^(?:@deepseek-ai\/dsh-tool-registry-|dsh-progressive-tools\/)(?:ptc|native)$/.test(row.name));
     assert.deepEqual(registries.map(row => row.name), ['dsh-progressive-tools/ptc'], `${id}: expected one progressive PTC registry`);
+    if (webDisabled) {
+      const requiresWeb = preset.config.plugins.some(row => row.name === '@deepseek-ai/dsh-tool-web' && row.disabled !== true);
+      assert.ok(!requiresWeb, `${id}: enabled tool-web requires the disabled Web service`);
+    }
     if (pressureDefault) {
       const compaction = preset.config.plugins.find(row => row.id === 'compaction');
       const acp = compaction?.config.find(row => row.id === 'active-context');
@@ -67,6 +91,10 @@ export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, 
       assert.deepEqual(acp?.config.acp.pressureRoutes ?? [], [], `${id}: unexpected exact ACP routes`);
       assert.deepEqual(acp?.config.basic, expectedBasic, `${id}: incomplete native Basic policy`);
     }
+  }
+  if (webDisabled) {
+    assert.ok(!entries.some(row => row.disabled !== true && (['web', 'web-fetch-http', 'web-search-deepseek'].includes(row.id)
+      || row.name === '@firecrawl/dsh-firecrawl/fetch')), 'dump-config: MCP-only preset unexpectedly enables a Web backend');
   }
   const runtime = entries.find(row => row.id === 'ptc-runtime');
   assert.equal(runtime?.name, '@deepseek-ai/dsh-ptc-runtime-node');

@@ -127,6 +127,9 @@ async function inspect(ctx, config) {
   for (const service of ['workspaceCordis', 'workspaceEnvrc', 'agentTeams']) {
     if (!ctx.get(service)) throw new Error(`Missing profile service: ${service}`);
   }
+  const web = ctx.get('web');
+  if (config.webDisabled) assert.ok(!web, 'MCP-only profile mounted Web');
+  else assert.ok(web?.listProviders().fetch.some(provider => provider.id === 'firecrawl'), 'Missing Firecrawl Web provider');
   const packages = config.expectedPackages.map(expected => {
     const anchor = expected.profileOwned ? join(process.env.DSH_HOME, 'profiles/web/package.json') : process.env.DSH_SMOKE_HOST_MANIFEST;
     const selected = ctx.pluginPackages.packageOf(expected.name, pathToFileURL(anchor).href);
@@ -161,6 +164,8 @@ async function inspect(ctx, config) {
         for (const name of ['search_tools', 'describe_tools']) {
           if (!schemas.some(tool => tool.name === name)) throw new Error(`${id}: missing profile plugin tool ${name}`);
         }
+        if (config.webDisabled) assert.ok(!schemas.some(tool => ['web_fetch', 'web_search'].includes(tool.name)),
+          `${id}: MCP-only preset exposes built-in Web tools`);
         const note = assembly.sections.some(section => section.name === 'team:collaboration-notes' && section.text.trim());
         assert.equal(note, teamEnabled, `${id}: Team collaboration notes must follow Team mode`);
         const prompt = verifyPromptRendering(id, () => ({ prompt: renderPrompt(assembly),
@@ -177,7 +182,7 @@ async function inspect(ctx, config) {
     const messages = config.acp ? await load('@deepseek-ai/dsh-llm') : undefined;
     const acpInvalidCall = config.acp ? await probeInvalidCompression(ctx, handles[0].agent, messages) : undefined;
     const acpSuccessfulCall = config.acp ? await probeSuccessfulCompression(ctx, handles[0].agent, messages) : undefined;
-    return { presets: results, packages, loaded: true, modelRequests: 0, privateMachine: config.privateMachine ?? null,
+    return { presets: results, packages, webDisabled: config.webDisabled, loaded: true, modelRequests: 0, privateMachine: config.privateMachine ?? null,
       acpInvalidCall, acpSuccessfulCall };
   } finally {
     for (const handle of handles.reverse()) await handle.dispose();

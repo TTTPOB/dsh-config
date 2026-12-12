@@ -9,7 +9,9 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import YAML from 'yaml';
 import { root, readYaml, readDependencyCatalog, renderMachine, validatePatch, resolvesFromProfile,
-  withoutExternalPrivateRows } from './lib.mjs';
+  withoutExternalPrivateRows, webDisabled } from './lib.mjs';
+
+import { smokeProviders } from './profile-smoke-checks.mjs';
 
 const args = process.argv.slice(2);
 const privateIndex = args.indexOf('--private');
@@ -38,8 +40,7 @@ for (const [name, path] of locals) {
   for (const item of items) item.version = manifest.version;
   assets.set(name, path);
 }
-const missing = catalog.packages.filter(item => item.policy === 'release' && !item.url && !assets.has(item.package));
-assert.equal(missing.length, 0, `Missing required smoke tarballs: ${missing.map(item => item.package).join(', ')}`);
+
 mkdirSync(output, { recursive: true, mode: 0o700 });
 const machine = readYaml(join(root, 'examples/workstation-machine.yaml'));
 // Offline check/update need an explicit preview home; isolatedTest supplies its own temporary home.
@@ -62,6 +63,15 @@ if (privateMachine) {
     if (path && existsSync(path)) machine.promptSections[field] = path;
   }
 }
+const noWeb = webDisabled(machine);
+if (noWeb) {
+  // MCP-only machines have no Web service. Do not mask the missing dependency
+  // with a test provider; the external MCP row itself is stripped above.
+  catalog.packages = catalog.packages.filter(item => item.package !== '@firecrawl/dsh-firecrawl');
+  assets.delete('@firecrawl/dsh-firecrawl');
+}
+const missing = catalog.packages.filter(item => item.policy === 'release' && !item.url && !assets.has(item.package));
+assert.equal(missing.length, 0, `Missing required smoke tarballs: ${missing.map(item => item.package).join(', ')}`);
 machine.installation = { globalWorkspace: { packages: ['.'] }, webPackage: { private: true,
   dependencies: Object.fromEntries(catalog.packages.filter(item => item.scope === 'profile').map(item => [item.package, item.version])),
   dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-web-mobile'] } } } };
@@ -74,7 +84,7 @@ const expectedEntries = catalog.packages.map(item => ({ name: item.package, vers
   ...(item.scope === 'profile' ? { profile: 'web' } : {}) }));
 const nativeTools = Object.fromEntries(homeRows.filter(row => row.name === '@deepseek-ai/dsh-agent-preset')
   .map(row => [row.config.id, row.config.plugins.find(plugin => plugin.name === 'dsh-progressive-tools/ptc').config.ptcNativeTools]));
-const config = { runtimeVersion: catalog.runtimeVersion, presets, nativeTools, acp: true, privateMachine: privateMachine ?? null,
+const config = { runtimeVersion: catalog.runtimeVersion, webDisabled: noWeb, presets, nativeTools, acp: true, privateMachine: privateMachine ?? null,
   pressureDefault: machine.acp.pressureDefault, expectedBasic: readYaml(join(root, 'shared/defaults.yaml')).defaults.compaction,
   expectedPackages: [...expectedEntries.map(item => ({ ...item, profileOwned: resolvesFromProfile(item, expectedEntries, 'web') })),
     { name: '@deepseek-ai/dsh-client-ui-settings', version: catalog.runtimeVersion, scope: 'global-override' }],
@@ -110,7 +120,7 @@ const controlledWeb = controlledPatch(rendered.web) + YAML.stringify([
     { id: 'directory-picker-browse', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
     { id: 'ui-directory-picker-browse', name: '@deepseek-ai/dsh-client-ui-directory-picker-browse' },
   ] },
-  { insert: [{ id: 'firecrawl-fetch-smoke', name: '@firecrawl/dsh-firecrawl/fetch', config: { apiKey: 'smoke-unused-key' } }] },
+  { insert: smokeProviders(homeRows, noWeb) },
 ]);
 machine.deployment.smoke = { cwd: root, resultFile: 'profile-smoke-report.json', argv: [process.execPath, join(root, 'scripts/profile-smoke.mjs'), '{testRoot}', '{home}'],
   homePatch: controlledHome, webPatch: controlledWeb };

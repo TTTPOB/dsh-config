@@ -4,9 +4,13 @@
     - id: dsh-visualize
       name: "@nagi-ovo/dsh-visualize"
 - id: web
+[% if webDisabled %]
+  disabled: true
+[% else %]
   config:
     searchProvider: deepseek-official
     fetchProvider: firecrawl
+[% endif %]
 - id: web-fetch-http
   disabled: true
 - id: agent-preset-registry

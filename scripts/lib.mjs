@@ -36,6 +36,11 @@ export function parseYaml(text) {
   return document.toJS();
 }
 
+// A machine can delegate both search and fetch to MCP instead of the Web service.
+export function webDisabled(machine) {
+  return validatePatch(machine.homePrivate).some(({ entry }) => entry.id === 'web' && entry.disabled === true);
+}
+
 // External services stay out of disposable smokes; every other private row loads as written.
 export function withoutExternalPrivateRows(text) {
   const document = YAML.parseDocument(text, { customTags: [{ tag: jsTag.tag, resolve: expression => expression }] });
@@ -339,7 +344,7 @@ export function renderMachine(machinePath, label, catalog, { stage = true, gener
   }
   const providers = resolveProviders(readYaml(join(root, 'shared/providers.yaml')).providers, machine.providers);
   const quotas = providerQuotas(machine.quota, shared.defaults.quota, providers);
-  const templateData = { shared, machine, providersYaml: indentYaml(providers, 6),
+  const templateData = { shared, machine, webDisabled: webDisabled(machine), providersYaml: indentYaml(providers, 6),
     providerQuotasYaml: quotas && indentYaml(quotas, 10) };
   const homeRetire = homeRetiredRows(machine, shared);
   const rendered = {

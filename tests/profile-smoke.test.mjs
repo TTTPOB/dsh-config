@@ -4,9 +4,9 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { root, readDependencyCatalog, readYaml, renderMachine, validatePatch, withoutExternalPrivateRows } from '../scripts/lib.mjs';
+import { root, readDependencyCatalog, readYaml, renderMachine, validatePatch, webDisabled, withoutExternalPrivateRows } from '../scripts/lib.mjs';
 import { isolatedTest } from '../scripts/deployment.mjs';
-import { verifyToolCatalog, verifyDumpConfiguration, verifyPromptRendering } from '../scripts/profile-smoke-checks.mjs';
+import { smokeProviders, verifyToolCatalog, verifyDumpConfiguration, verifyPromptRendering } from '../scripts/profile-smoke-checks.mjs';
 import { runProfileSmoke, launchHost, runSmokeCommand, openSmokePage } from '../scripts/profile-smoke.mjs';
 import { probeInvalidCompression, createProbeAgent } from '../scripts/profile-smoke-probe.mjs';
 
@@ -131,6 +131,45 @@ test('private smoke rows drop external services and keep every local row with it
   assert.match(kept, /trustedHosts: !!js ctx\.webStartup\.trustedHosts/);
 });
 
+test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-web in custom presets', t => {
+  const path = join(temporary(t), 'machine.yaml');
+  const machine = readYaml(join(root, 'examples/workstation-machine.yaml'));
+  const exa = { id: 'mcp-exa', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'exa' } };
+  machine.homePrivate = `- insert: [${JSON.stringify(exa)}]\n- id: web\n  disabled: true\n`;
+  machine.webPrivate = '- id: web-search-deepseek\n  disabled: true\n- id: tool-web\n  disabled: true\n';
+  machine.overrides.presetRows = { all: { 'tool-web': { disabled: true } } };
+  const render = () => {
+    writeFileSync(path, JSON.stringify(machine));
+    const { rendered } = renderMachine(path, 'web-selection', undefined, { stage: false });
+    return ['home', 'web'].flatMap(layer => validatePatch(rendered[layer]).map(row => row.entry));
+  };
+  const production = render();
+  assert.deepEqual(production.find(row => row.id === exa.id), exa);
+  assert.ok(!production.some(row => row.config?.fetchProvider));
+  machine.homePrivate = withoutExternalPrivateRows(machine.homePrivate);
+  const controlled = render();
+  const providers = smokeProviders(controlled, webDisabled(machine));
+  assert.ok(![...controlled, ...providers].some(row => row.name === exa.name || row.name?.startsWith('@firecrawl/')));
+  const presets = controlled.filter(row => row.name === '@deepseek-ai/dsh-agent-preset');
+  assert.ok(presets.length);
+  const dump = [...controlled, ...providers, { id: 'webserver', config: { host: '127.0.0.1', port: 0 } }];
+  const verify = () => verifyDumpConfiguration(dump, presets.map(row => row.config.id), undefined, undefined, true);
+  dump.find(row => row.id === 'ptc-runtime').name = runtimeRows[0].name;
+  verify();
+  for (const preset of presets) {
+    const row = preset.config.plugins.find(row => row.id === 'tool-web');
+    delete row.disabled;
+    assert.throws(verify, /requires the disabled Web service/);
+    row.disabled = true;
+  }
+  machine.homePrivate = '- insert: []';
+  machine.webPrivate = '- insert: []';
+  delete machine.overrides.presetRows;
+  const enabled = render();
+  const selected = enabled.find(row => row.id === 'web').config.fetchProvider;
+  assert.ok(smokeProviders(enabled, webDisabled(machine)).some(row => row.name === '@firecrawl/dsh-' + selected + '/fetch'));
+});
+
 test('dump assertions require the isolated bind and a single progressive registry', () => {
   const rows = [...runtimeRows, { id: 'webserver', config: { host: '127.0.0.1', port: 0 } },
     { name: '@deepseek-ai/dsh-agent-preset', config: { id: 'standard-ptc', plugins: [{ id: 'progressive-ptc-registry', name: 'dsh-progressive-tools/ptc' }] } }];
@@ -156,6 +195,7 @@ test('smoke orchestration preserves workspace overrides, never ignores build pol
   t.after(() => { for (const [key, value] of Object.entries(previous)) value === undefined ? delete process.env[key] : process.env[key] = value; });
   let stopped = 0, launched = 0;
   let teamModes = [false, true];
+  let credits = {}, creditReads = 0;
   const commands = [];
   const dependencies = {
     run: (argv, cwd, env) => {
@@ -170,8 +210,19 @@ test('smoke orchestration preserves workspace overrides, never ignores build pol
     },
     resolveCli: () => join(installation, 'fixture-cli.mjs'),
     launch: async () => { launched++; return { url: 'http://127.0.0.1:49152', stop: async () => { stopped++; } }; },
-    fetch: async () => ({ status: 200, text: async () => '<script>window.__DSH_BOOT__={}</script>',
-      json: async () => ({ loaded: true, presets: teamModes.map(teamEnabled => ({ id: options.presets[0], teamEnabled })) }) }),
+    fetch: async (url, request) => {
+      const target = new URL(url);
+      assert.equal(target.origin, 'http://127.0.0.1:49152');
+      if (target.pathname === '/query-credits') {
+        creditReads++;
+        assert.equal(target.search, '');
+        assert.equal(request.method, 'GET');
+        assert.equal(request.redirect, 'manual');
+        return Response.json({ views: credits });
+      }
+      return { status: 200, text: async () => '<script>window.__DSH_BOOT__={}</script>',
+        json: async () => ({ loaded: true, presets: teamModes.map(teamEnabled => ({ id: options.presets[0], teamEnabled })) }) };
+    },
   };
   const patchPath = join(home, 'cordis.patch.yml');
   const patch = readFileSync(patchPath, 'utf8');
@@ -181,6 +232,7 @@ test('smoke orchestration preserves workspace overrides, never ignores build pol
   writeFileSync(patchPath, patch);
   assert.equal((await runProfileSmoke(directory, home, dependencies)).isolatedHost, true);
   assert.equal(launched, 1); assert.equal(stopped, 1);
+  assert.equal(creditReads, 1);
   for (const path of [join(installation, 'pnpm-workspace.yaml'), join(home, 'profiles/web/pnpm-workspace.yaml')]) {
     const workspace = readYaml(path);
     assert.equal(workspace.overrides.fixture, 'file:/owned/fixture.tgz');
@@ -195,6 +247,10 @@ test('smoke orchestration preserves workspace overrides, never ignores build pol
   teamModes = [false, false];
   await assert.rejects(runProfileSmoke(directory, home, dependencies), /expected both Team modes/);
   assert.equal(stopped, 3);
+  teamModes = [false, true];
+  credits = { unexpected: { ok: false } };
+  await assert.rejects(runProfileSmoke(directory, home, dependencies), /must not activate quota sources/);
+  assert.equal(stopped, 4);
   await assert.rejects(runProfileSmoke(directory, join(directory, '..', 'unowned-home'), dependencies));
 });
 

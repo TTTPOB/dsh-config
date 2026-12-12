@@ -125,7 +125,7 @@ export async function runProfileSmoke(testRoot, home, dependencies = {}) {
     'allow-version', identity, '--dsh-version', options.runtimeVersion, '--accept-risk'], installation, env);
   const dump = execute([process.execPath, cli, '--profile', 'web', '--dump-config'], installation, env);
   writeFileSync(join(testRoot, 'dump-config.yml'), dump, { mode: 0o600 });
-  verifyDumpConfiguration(YAML.parse(dump), options.presets, options.pressureDefault, options.expectedBasic);
+  verifyDumpConfiguration(YAML.parse(dump), options.presets, options.pressureDefault, options.expectedBasic, options.webDisabled);
   const host = await (dependencies.launch ?? launchHost)([process.execPath, cli, '--profile', 'web', '--no-open'], installation, env);
   try {
     const request = dependencies.fetch ?? fetch;
@@ -139,13 +139,23 @@ export async function runProfileSmoke(testRoot, home, dependencies = {}) {
         `${id}: expected both Team modes`);
     }
     assert.equal(result.loaded, true);
+    // Same cache-only request as the mobile button. Never follow a redirect
+    // to a login service, request a refresh, or forward provider data.
+    const credits = await request(new URL('/query-credits', host.url).href, {
+      method: 'GET', headers: { ...headers, accept: 'application/json' }, redirect: 'manual', cache: 'no-store',
+      signal: AbortSignal.timeout(10000),
+    });
+    assert.ok(credits.status === 200 && credits.headers.get('content-type')?.includes('application/json'), 'Missing credits cache endpoint');
+    const snapshot = await credits.json();
+    assert.ok(snapshot.views && !Array.isArray(snapshot.views) && typeof snapshot.views === 'object' && !Object.keys(snapshot.views).length,
+      'Controlled credits must not activate quota sources');
     const browserArgv = process.env.DSH_CONFIG_BROWSER_SMOKE_ARGV ? JSON.parse(process.env.DSH_CONFIG_BROWSER_SMOKE_ARGV) : undefined;
     if (browserArgv) {
       assert.ok(Array.isArray(browserArgv) && browserArgv.length && browserArgv.every(arg => typeof arg === 'string'));
       execute(browserArgv.map(arg => arg.replaceAll('{url}', host.url)), installation, { ...env, DSH_SMOKE_URL: host.url });
     }
     return { ...result, runtimeVersion: options.runtimeVersion, dumpConfig: true, isolatedHost: true,
-      webPageOpened: true, browserChecked: Boolean(browserArgv) };
+      webPageOpened: true, emptyCreditsChecked: true, browserChecked: Boolean(browserArgv) };
   } finally {
     await host.stop();
   }

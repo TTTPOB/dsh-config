@@ -17,4 +17,10 @@
 
 第一条命令只准备输入。未指定 `--private` 时使用公开示例；私有输入从本仓库对应机器目录加载，准备输出按私有资料处理。第二条命令需独立 Host 授权。隔离安装先复制归档，再用副本解析目标；有正式 URL 的包可以不提供本地副本。仅 `prepare-profile-smoke` 的显式 `--local 包名=/绝对路径.tgz` 允许用未登记的候选版本替换同名包。组合 smoke 沿用配置仓库的 pnpm 版本，仅在临时工作区对官方 `@deepseek-ai/*` 包豁免发布时间限制，以便验证当天发布的 RC；其他下载和真实安装的策略不变。
 
+## 隔离 Web 与额度请求
+
+机器在 home patch 中明确禁用 Web 时，Web profile 不再指定 Firecrawl，也不打开原生 HTTP。搜索与抓取可由机器的 MCP 插件提供。受控 smoke 会去掉真实 MCP、排除 Firecrawl 包与替身，检查每个自建预设的 `tool-web` 均已禁用或移除，并在 Agent 注册表中检查内建搜索和抓取工具没有泄漏。启用 Web 的机器仍检查 Firecrawl 已注册，不实际发起抓取。
+
+移动端额度检查使用启用了 `dsh-credits` 的空缓存。仅清空 provider 列表会触发自动匹配及内建源轮询，所以 smoke 显式关闭内建额度源和模型供应商绑定。只向隔离 Host 请求一次 `GET /query-credits`，不携带刷新参数，不跟随重定向，预期 `views` 为空。它验证缓存协议，不替代移动端浏览器的按钮和弹窗测试。
+
 验证入口：`tests/deployment.test.mjs` 的 candidate 用例覆盖正式阻塞、无写入、部分目录、版本和重复校验；`tests/profile-smoke.test.mjs` 从隔离项目的实际依赖路径回读包名和版本。
