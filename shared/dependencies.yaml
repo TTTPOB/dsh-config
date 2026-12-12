@@ -10,7 +10,19 @@ retiredGlobalOverrides:
   - "@deepseek-ai/dsh-api-gateway"
   - "@deepseek-ai/dsh-tool-executor-ptc"
   - "@earendil-works/pi-ai"
-verifiedCompatibility: {}
+verifiedCompatibility:
+  "@deepseek-ai/dsh-agent-preset-registry@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-host-authentication-token@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-host-frontend-static@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-mcp-client@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-session-persistence-jsonl@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-session-query@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-session-query-sqlite@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-subagent@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-tool-registry-ptc@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-tool-subagent@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-tool-subagent-control@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-tools@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
 allowBuilds:
   esbuild: true
   koffi: true
