@@ -11,7 +11,6 @@ retiredGlobalOverrides:
   - "@deepseek-ai/dsh-tool-executor-ptc"
   - "@earendil-works/pi-ai"
 verifiedCompatibility:
-  "dsh-credits@0.4.5": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-agent-preset-registry@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-api-session-controller@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-client-remote-connection@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
@@ -271,12 +270,12 @@ packages:
     profiles: [web]
     required: true
     patchOnly: true
-  # Upstream dsh-credits publishes this third-party package on npm.
   - package: dsh-credits
     scope: profile
     profiles: [web]
-    policy: registry
-    version: 0.4.5
+    policy: release
+    version: 0.4.5-fork1
+    url: https://github.com/TTTPOB/dsh-credits/releases/download/v0.4.5-fork1/dsh-credits-0.4.5-fork1.tgz
     patchOnly: true
   - package: "@deepseek-ai/dsh-client-ui-sidechat"
     scope: profile
