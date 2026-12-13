@@ -16,9 +16,9 @@ test('nested grep keeps earlier feedback and suggests a usable raw pattern for p
     const response = await run('foo(', error);
     assert.equal(response.additionalContexts[0], old);
     const text = response.additionalContexts[1].content[0].text;
-    const pattern = text.match(/@`{4}([^`]+)`{4}/)[1];
+    const pattern = text.match(/@<<([A-Za-z_]\w*)\n(.+)\n\1\n/)[2];
     assert.ok(new RegExp(pattern).test('openSource('));
-    assert.doesNotMatch((await run('foo(', error, { parent: undefined })).additionalContexts[1].content[0].text, /@`/);
+    assert.doesNotMatch((await run('foo(', error, { parent: undefined })).additionalContexts[1].content[0].text, /@<</);
   }
 });
 

@@ -91,11 +91,26 @@ test("decodes common escapes without executing expressions", () => {
   assert.equal(detect('["\\q", "second line of the report"].join("\\n")')[0].value, undefined);
 });
 
-test("renders safe delimiters and bounded previews", () => {
-  assert.equal(Plugin.renderRawLiteral("plain"), '@````\nplain````');
-  assert.equal(Plugin.renderRawLiteral('````code````'), '@`````\n````code````\n`````');
-  assert.equal(Plugin.renderRawLiteral("a\nb\nc\nd"), '@````\na\nb\nc```` (truncated)');
-  assert.equal(Plugin.renderRawLiteral("a".repeat(301)), '@````\n' + "a".repeat(300) + '```` (truncated)');
+test("masks only complete named headers and stops at a standalone closing line", () => {
+  for (const newline of ["\n", "\r\n"]) {
+    const code = ["const s = @<<_T2", " _T2", "_T2,", "_T2 ", complex, "_T2", ";", complex].join(newline);
+    assert.deepEqual(detect(code).map(hit => [hit.line, hit.start]), [[8, code.lastIndexOf(JSON.stringify(complexValue))]]);
+    assert.equal(Plugin.maskRawLiterals("@<<T" + newline + "T").trim(), "");
+    assert.deepEqual(detect("@<<T" + newline + complex + newline + "T"), []);
+  }
+  for (const prefix of ["// @<<T", "/* @<<T\n */", "'@<<T'", "/@<<T/", "@<<1bad", "@<<T "]) {
+    assert.equal(detect(prefix + "\n" + complex).length, 1, prefix);
+  }
+});
+
+test("named previews round-trip collisions, structural newlines and bounded excerpts", () => {
+  for (const value of ["", "plain", "END\r\nEND_\r\nEND__", "a\n", "a\r", "a\r\nb", "a\nb\nc\nd", "a".repeat(301)]) {
+    const preview = Plugin.renderRawLiteral(value);
+    const [, tag, body, marker] = /^@<<([A-Za-z_]\w*)\n([\s\S]*?)\r?\n\1(\n\(truncated\))?$/.exec(preview);
+    assert.ok(!body.split(/\r?\n/).includes(tag));
+    assert.equal(body, value.split("\n").slice(0, 3).join("\n").slice(0, 300));
+    assert.equal(Boolean(marker), body !== value);
+  }
 });
 
 test("uncertain decoding skips the preview and failure snippets stay bounded", async () => {
@@ -110,7 +125,7 @@ test("uncertain decoding skips the preview and failure snippets stay bounded", a
   assert.equal(result.additionalContexts[0], preserved);
   const message = result.additionalContexts[1].content[0].text;
   assert.equal(message.slice(message.indexOf("Line 1: ") + 8).length, 80);
-  assert.equal(Plugin.renderRawLiteral("a\rb\rc\rd"), '@````\na\rb\rc```` (truncated)');
+  assert.match(Plugin.renderRawLiteral("a\rb\rc\rd"), /\na\rb\rc\n/);
 });
 
 test("root-only and enabled filtering always delegates exactly once", async () => {
@@ -145,7 +160,7 @@ test("success preserves accept/block decisions and contexts, adds valid fresh me
     assert.deepEqual(message.source, { kind: Plugin.name });
     assert.equal(message.content[0].type, "text");
     assert.ok(message.content[0].text.includes('succeeded; do not rerun it. Line 1'));
-    assert.ok(message.content[0].text.includes('@````\n' + complexValue + '````'));
+    assert.ok(message.content[0].text.includes(Plugin.renderRawLiteral(complexValue)));
     assert.ok(message.content[0].text.includes('1 additional hits.'));
     assert.notEqual((await invoke()).additionalContexts.at(-1).id, message.id);
   }
@@ -155,13 +170,13 @@ test("detects raw literal attempts only in code positions", () => {
   for (const code of [
     "const s = @````hello````;",
     "const s = @``hello``;",
-    "const s = @`single`;",
+    "const s = @`single`;", "const s = @<<TAG\nbody\nTAG", "@<<bad-tag",
     "await tools.write({ content: @````\nunterminated",
   ]) {
     assert.equal(Plugin.hasRawLiteralAttempt(code), true, code);
   }
   for (const code of [
-    "return 1;",
+    "return 1;", "// @<<X", "'@<<X'", "/@<<X/",
     'const s = "@````hello````";',
     "const s = '@``';",
     "// @````comment````\nreturn 1;",
@@ -183,6 +198,7 @@ test("failure syntax formats trigger; raw failures route to rawFailureText and u
   assert.equal(unterminated.additionalContexts[0].content[0].text.includes("\n"), false);
 
   for (const [code, err] of [
+    ["const x = @<<END\nbody\nEND;", "SyntaxError at 1:11: Unexpected token"],
     ["await tools.write({ content: @````\nbody\nEOF`` });", "SyntaxError at 3:1: Expected ',', got 'export'"],
     ["const x = @`import { a } from 'b';`;", "SyntaxError at 1:11: Expected ident"],
     ["const x = @````trailing`````;", "strip error\nLocation (JavaScript parse, approximate):\nline"],

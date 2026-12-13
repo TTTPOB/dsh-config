@@ -214,9 +214,9 @@ NODE_OPTIONS=--max-old-space-size=4096 node scripts/dsh-config.mjs update --mach
 
 检测使用内嵌的 MIT js-tokens 9.0.1 原版源码，先以等长、保留换行的占位符屏蔽已有原始文本，再检查五类写法：引号字符串中至少两次换行转义；长度超过 80 的引号字符串含转义引号；模板中转义反引号或插值起始符；纯字符串数组接换行 join；String.raw。引号字符串的换行转义和换行 join 仅在解码结果去除所有行终止符后达到 `minNewlineTextLength` 时命中；无法解码时按对应源码长度判断。注释、正则和普通字符串中的原始文本起始序列不当作原始文本。检测是建议性的，误报／漏报只影响是否提醒。
 
-成功且命中时，提醒明确说“已经成功，不要重跑”，报告首个命中的行号；可可靠解码时，把实际值重排为原始文本，最多展示前三行／300 字符并标明省略，分隔符长于值中最长反引号段。其余命中只追加数量。失败时分两条路径：错误为 `Unterminated raw string literal`，或语法错误（`SyntaxError`／`Location (JavaScript parse`）且代码本身已包含原始文本起始序列（`@` 紧接反引号，排除注释、正则与普通字符串）时，发送 `rawFailureText` 语法排错提示；否则若命中复杂文本或存在语法错误，则追加单行 `failureText` 改写建议（有命中时附行号和最多 80 字符片段）。其他失败不提醒。
+成功且命中时，提醒明确说“已经成功，不要重跑”，报告首个命中的行号；可可靠解码时，把实际值重排为原始文本，最多展示前三行／300 字符并标明省略，使用 `@<<END` 开头并选择与正文各行不冲突的标签。结束标签顶格独占一行，后续 JavaScript 从下一行继续。其余命中只追加数量。失败时分两条路径：错误为 `Unterminated raw string literal`，或语法错误（`SyntaxError`／`Location (JavaScript parse`）且代码本身已包含原始文本起始序列（`@<<` 或兼容的旧起始符，排除注释、正则与普通字符串）时，发送 `rawFailureText` 语法排错提示；否则若命中复杂文本或存在语法错误，则追加单行 `failureText` 改写建议（有命中时附行号和最多 80 字符片段）。其他失败不提醒。
 
-`config: {}` 可用。配置字段：`enabled`（默认 true）、`newlineEscapeThreshold`（默认 2）、`minNewlineTextLength`（默认 24）、`escapedQuoteLengthThreshold`（默认 80）；文本可分别覆盖 `successText`、`suggestionText`、`failureText`、`rawFailureText`、`moreText`，均须非空。阈值须为正的安全整数，未知配置键被拒绝。声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)，只在 home 挂载一次。部署顺序：先发布并安装 lexer-aware 运行时，再沿现有 localPlugins 显式部署流程安装两个插件；本仓库示例不自动更新真实安装。
+`config: {}` 可用。配置字段：`enabled`（默认 true）、`newlineEscapeThreshold`（默认 2）、`minNewlineTextLength`（默认 24）、`escapedQuoteLengthThreshold`（默认 80）；文本可分别覆盖 `successText`、`suggestionText`、`failureText`、`rawFailureText`、`moreText`，均须非空。阈值须为正的安全整数，未知配置键被拒绝。声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)，只在 home 挂载一次。部署顺序：先发布并安装 支持命名原始文本的运行时，再沿现有 localPlugins 显式部署流程安装两个插件；本仓库示例不自动更新真实安装。
 
 插件没有冷却、限流或跨调用状态，每个符合条件的调用增加一条短 user 消息及对应输入 token；成功预览有长度限制，不把提醒写入固定系统提示词。重复命中会继续增加会话文本。卸载时 Cordis 清理监听器。
 

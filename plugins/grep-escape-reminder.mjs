@@ -20,7 +20,7 @@ function advice(exec, result) {
   if (!reason) return;
   return reason + (exec.parent === undefined
     ? ' Preserve regex backslashes when encoding JSON; double each backslash in a JSON string.'
-    : ' In TypeScript run_code, use raw text, e.g. await tools.grep({ pattern: @````\\bopenSource\\(```` }). In Python use a raw string.');
+    : ' In TypeScript run_code, use raw text, e.g.\nawait tools.grep({ pattern: @<<REGEX\n\\bopenSource\\(\nREGEX\n})\nIn Python use a raw string.');
 }
 
 export function apply(ctx) {

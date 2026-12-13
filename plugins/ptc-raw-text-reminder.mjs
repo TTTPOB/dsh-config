@@ -436,8 +436,8 @@ export const DEFAULTS = {
   escapedQuoteLengthThreshold: 80,
   successText: "This run_code call succeeded; do not rerun it.",
   suggestionText: "builds text with escapes. Next time write it as a raw text literal:",
-  failureText: "Rewrite strings with quotes or newlines as @````…```` (no language tag after the opening backticks; match the exact closing backtick count).",
-  rawFailureText: "Check your raw text literal syntax: open with @ and close with the exact same backtick count (at least 4, wider than any backtick run inside; never close with quotes), do not put a language tag after the opening backticks, and put a newline before closing if the text ends with a backtick.",
+  failureText: "For quotes or newlines, use @<<END followed by a newline, the verbatim text, then END alone at column one. Resume JavaScript on the next line.",
+  rawFailureText: "Use @<<END immediately followed by LF or CRLF. Choose a tag matching [A-Za-z_][A-Za-z0-9_]* absent as a whole line of text. Close with that tag alone at column one, without spaces or punctuation. Resume JavaScript on the next line.",
   moreText: "additional hits.",
 };
 
@@ -469,25 +469,40 @@ function tokensWithOffsets(code) {
   });
 }
 
-/** Detect raw literal openings (@ followed by one or more backticks) in code, not comments, regexes or strings. */
+/** Include incomplete attempts, but not markers in comments, regexes or strings. */
 export function hasRawLiteralAttempt(code) {
-  return tokensWithOffsets(code).some(token => token.value === "@" && /^@`+/.test(code.slice(token.start)));
+  return tokensWithOffsets(code).some(token => token.value === "@" && /^@(?:<<|`)/.test(code.slice(token.start)));
+}
+
+const namedHeader = /^@<<([A-Za-z_][A-Za-z0-9_]*)\r?\n/;
+
+function namedEnd(code, start, header) {
+  const closing = new RegExp("\\n" + header[1] + "(?=\\r?\\n|$)", "g");
+  closing.lastIndex = start + header[0].length - 1;
+  return closing.test(code) ? closing.lastIndex : code.length;
+}
+
+function legacyEnd(masked, start) {
+  const count = /^@(`+)/.exec(masked.slice(start))[1].length;
+  const runs = /`+/g;
+  runs.lastIndex = start + count + 1;
+  let match;
+  while ((match = runs.exec(masked))) {
+    if (match[0].length === count) return runs.lastIndex;
+  }
+  return masked.length;
 }
 
 /** Mask only raw openings in code, not in comments, regexes or quoted text. */
 export function maskRawLiterals(code) {
   let masked = code;
   for (;;) {
-    const opening = tokensWithOffsets(masked).find(token => token.value === "@" && /^@`{2,}/.test(masked.slice(token.start)));
+    const opening = tokensWithOffsets(masked).find(token => token.value === "@" &&
+      (namedHeader.test(masked.slice(token.start)) || masked.startsWith("@``", token.start)));
     if (!opening) return masked;
     const start = opening.start;
-    const count = /^@(`+)/.exec(masked.slice(start))[1].length;
-    const runs = /`+/g;
-    runs.lastIndex = start + count + 1;
-    let end = masked.length, match;
-    while ((match = runs.exec(masked))) {
-      if (match[0].length === count) { end = runs.lastIndex; break; }
-    }
+    const header = namedHeader.exec(masked.slice(start));
+    const end = header ? namedEnd(masked, start, header) : legacyEnd(masked, start);
     masked = masked.slice(0, start) + masked.slice(start, end).replace(/[^\r\n\u2028\u2029]/g, " ") + masked.slice(end);
   }
 }
@@ -568,10 +583,12 @@ export function renderRawLiteral(value) {
   const breaks = [...value.matchAll(/\r\n|[\n\r\u2028\u2029]/g)];
   const shown = value.slice(0, Math.min(breaks[2]?.index ?? value.length, 300));
   // Keep the truncation marker outside the literal so it cannot read as content.
-  const marker = shown.length < value.length ? " (truncated)" : "";
-  const longest = Math.max(0, ...(value.match(/`+/g) ?? []).map(run => run.length));
-  const delimiter = "`".repeat(Math.max(4, longest + 1));
-  return "@" + delimiter + "\n" + shown + (shown.endsWith("`") ? "\n" : "") + delimiter + marker;
+  const marker = shown.length < value.length ? "\n(truncated)" : "";
+  const lines = shown.split(/\r?\n/);
+  let tag = "END";
+  while (lines.includes(tag)) tag += "_";
+  const separator = shown.endsWith("\r") ? "\r\n" : "\n";
+  return "@<<" + tag + "\n" + shown + separator + tag + marker;
 }
 
 function errorText(result) {
