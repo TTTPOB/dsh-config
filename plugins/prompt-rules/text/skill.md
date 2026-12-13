@@ -1,1 +1,1 @@
-Skill instructions already in context count as loaded. Reuse them across turns and tasks unless they’ve changed or the user asks for a reload. Refer to supporting files only as needed, using the supplied resource base when available. A missing base alone is no reason to search for the skill directory.
+Skill instructions already in context count as loaded. Reuse them across turns and tasks unless they’ve changed or the user asks for a reload. Refer to supporting files only as needed, using the supplied resource base when available.
