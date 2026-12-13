@@ -45,31 +45,31 @@ packages:
     cliDependencyFor: 0.3.0-rc.1
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork3/deepseek-ai-dsh-jobs-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-jobs-local"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork3/deepseek-ai-dsh-jobs-local-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-tool-jobs"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork3/deepseek-ai-dsh-tool-jobs-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-client-remote-connection"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-client-remote-connection-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-api-session-controller"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-api-session-controller-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-query"
     scope: global-override
@@ -77,127 +77,127 @@ packages:
     cliDependencyFor: 0.3.0-rc.1
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork1/deepseek-ai-dsh-session-query-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-persistence-jsonl"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork1/deepseek-ai-dsh-session-persistence-jsonl-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-query-sqlite"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork1/deepseek-ai-dsh-session-query-sqlite-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-store"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork1/deepseek-ai-dsh-session-store-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-persistence"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork1/deepseek-ai-dsh-session-persistence-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-agent"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-agent-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-agent-preset-registry"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-agent-preset-registry-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-subagent"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-subagent-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-llm-pi-ai"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-llm-pi-ai-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-mcp-client"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-mcp-client-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-ptc-runtime-node"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-ptc-runtime-node-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-tool-registry-ptc"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-tool-registry-ptc-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-tools"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork2/deepseek-ai-dsh-tools-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-tool-subagent"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork3/deepseek-ai-dsh-tool-subagent-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-tool-subagent-control"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork3/deepseek-ai-dsh-tool-subagent-control-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-client-connection"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-client-connection-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-host-frontend-static"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-host-frontend-static-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-host-webserver"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-host-webserver-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-client-ui-plugin-manager"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-client-ui-plugin-manager-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-client-ui-sidebar-terminal"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-client-ui-sidebar-terminal-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-host-authentication-token"
     scope: global-override
     policy: release
     version: 0.3.0-rc.1-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-host-authentication-token-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
   - package: dsh-web-mobile
     scope: profile
@@ -205,61 +205,61 @@ packages:
       - web
     policy: release
     version: 3.5.3
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-mobile-workbench/releases/download/v3.5.3/dsh-web-mobile-3.5.3.tgz
   - package: "@firecrawl/dsh-firecrawl"
     scope: profile
     policy: release
     version: 0.2.0-fork4
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-firecrawl/releases/download/v0.2.0-fork4/firecrawl-dsh-firecrawl-0.2.0-fork4.tgz
   - package: dsh-claude-image-recovery
     scope: profile
     required: true
     patchOnly: true
     policy: release
     version: 0.1.1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-claude-image-recovery/releases/download/v0.1.1/dsh-claude-image-recovery-0.1.1.tgz
   - package: dsh-progressive-tools
     scope: profile
     patchOnly: true
     policy: release
     version: 0.6.3
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-progressive-tools/releases/download/v0.6.3/dsh-progressive-tools-0.6.3.tgz
   - package: dsh-session-tools
     scope: profile
     policy: release
     patchOnly: true
     version: 0.11.1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-session-tools/releases/download/v0.11.1/dsh-session-tools-0.11.1.tgz
   - package: dsh-active-context
     scope: profile
     patchOnly: true
     policy: release
     version: 0.8.2
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-active-context/releases/download/v0.8.2/dsh-active-context-0.8.2.tgz
   - package: dsh-secret-redact
     scope: profile
     required: true
     patchOnly: true
     policy: release
     version: 0.1.4
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-secret-redact/releases/download/v0.1.4/dsh-secret-redact-0.1.4.tgz
   - package: dsh-workspace-envrc
     scope: profile
     patchOnly: true
     policy: release
     version: 0.4.2
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-workspace-envrc/releases/download/v0.4.2/dsh-workspace-envrc-0.4.2.tgz
   - package: dsh-workspace-overlay
     scope: profile
     patchOnly: true
     policy: release
     version: 0.4.2
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-workspace-overlay/releases/download/v0.4.2/dsh-workspace-overlay-0.4.2.tgz
   - package: "@nagi-ovo/dsh-visualize"
     scope: profile
     policy: release
     version: 0.1.11-fork1
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/dsh-visualize/releases/download/v0.1.11-fork1/nagi-ovo-dsh-visualize-0.1.11-fork1.tgz
     profiles: [web]
     required: true
     patchOnly: true
@@ -267,7 +267,7 @@ packages:
     scope: profile
     policy: release
     version: 0.32.1-fork2
-    reason: Awaiting verified release asset after isolated candidate validation.
+    url: https://github.com/TTTPOB/DSH-better-sidebar/releases/download/v0.32.1-fork2/dsh-better-sidebar-0.32.1-fork2.tgz
     profiles: [web]
     required: true
     patchOnly: true

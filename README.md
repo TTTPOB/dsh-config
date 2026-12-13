@@ -25,7 +25,7 @@ node scripts/dsh-config.mjs update --machine workstation
 - [正式安装与更新](docs/install.md)：机器参数、目标来源、doctor、显式 apply、精确豁免和维护切换。Doctor/update 默认输出精简摘要与短 Release 引用，`--verbose` 展开完整 URL 与不变项，`--json` 输出摘要 JSON（完整明细加 `--verbose`）。
 - [隔离成品测试](docs/testing.md)：源码聚焦验证、本地 tarball 测试副本及已有 smoke。
 - [上游升级手册](<docs/upstream-upgrade.md>)：基线盘点、fork 文件、验证与 Actions 发布顺序、授权边界和已知阻塞。
-- [0.2.2-rc.5 组合验收](<docs/upgrade-0.2.2-rc.5.md>)：升级步骤与组合验收状态；旧记录从 Git 历史查阅。
+- [0.3.0-rc.1 组合验收](<docs/upgrade-0.3.0-rc.1.md>)：升级步骤与组合验收状态；旧记录从 Git 历史查阅。
 
 ## 配置与依赖归属
 
