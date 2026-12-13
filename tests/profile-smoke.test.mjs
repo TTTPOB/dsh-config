@@ -395,6 +395,16 @@ test('preparation stages credential-free full preset input and an executable tar
     const clients = validatePatch(patch).map(row => row.entry).filter(row => row.name === '@deepseek-ai/dsh-mcp-client');
     assert.ok(clients.every(row => row.disabled === true), 'Smoke must not load external MCP clients or credentials');
   }
+  const credits = validatePatch(machine.deployment.smoke.webPatch).map(row => row.entry).find(row => row.id === 'dsh-credits');
+  assert.ok(credits.config.quotaSources.every(source => source.enabled === false));
+  assert.ok(credits.config.providerQuotas.every(binding => binding.enabled === false));
+  if (!missing.size) isolatedTest(machinePath, 'fixture', [], (_argv, _cwd, env) => {
+    writeFileSync(join(env.DSH_CONFIG_TEST_ROOT, machine.deployment.smoke.resultFile), '{}');
+    const web = readYaml(join(env.DSH_HOME, 'profiles/web/package.json'));
+    for (const item of packages.values()) {
+      if (item.scope === 'profile') assert.equal(web.dependencies[item.package], item.url, item.package);
+    }
+  }, { generatedDir: directory });
   const tarballs = [...packages.keys()].map((name, index) => name + '=' + join(assets, index + '.tgz'));
   let isolatedHome;
   const isolated = isolatedTest(machinePath, 'fixture', tarballs, (_argv, _cwd, env) => {

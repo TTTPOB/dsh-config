@@ -122,6 +122,9 @@ const controlledWeb = controlledPatch(rendered.web) + YAML.stringify([
   ] },
   { insert: smokeProviders(homeRows, noWeb) },
 ]);
+// Select credits for Release and candidate planning only after capturing the offline patches.
+// The running probe keeps all quota sources disabled and never uses this synthetic account.
+machine.quota = { accounts: [{ id: 'smoke', label: 'Smoke' }] };
 machine.deployment.smoke = { cwd: root, resultFile: 'profile-smoke-report.json', argv: [process.execPath, join(root, 'scripts/profile-smoke.mjs'), '{testRoot}', '{home}'],
   homePatch: controlledHome, webPatch: controlledWeb };
 writeFileSync(machinePath, YAML.stringify(machine), { mode: 0o600 });
