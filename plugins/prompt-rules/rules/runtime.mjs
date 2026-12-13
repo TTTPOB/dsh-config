@@ -20,6 +20,10 @@ export default [
     when: { toolsPresent: ['skill'] }, add: { file: 'text/skill.md' },
   },
   {
+    id: 'runtime-skill-ptc', target: 'section:dsh-config:runtime-tooling-guidance:skill-ptc', slot: 'runtime',
+    when: { sdk: true, toolsPresent: ['skill'] }, add: { file: 'text/skill-ptc.md' },
+  },
+  {
     id: 'runtime-grep', target: 'section:dsh-config:runtime-tooling-guidance:grep', slot: 'runtime',
     when: { grepRegex: true }, add: { file: 'text/grep.md' },
   },

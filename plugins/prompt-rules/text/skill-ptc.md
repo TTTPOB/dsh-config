@@ -1,0 +1,1 @@
+When loading a skill in code, prefer showing the whole result so you can read the instructions and keep any `resourceBase` for later. Showing just the name or a preview can leave out guidance you need.

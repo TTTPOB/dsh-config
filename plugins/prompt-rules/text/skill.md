@@ -1,3 +1,1 @@
-A skill's full instructions already in context satisfy the catalog's requirement to load it. Reuse them across turns and tasks. Reload only if the instructions are missing or have changed, or the user explicitly requests a reload.
-
-When loading a skill in code, output its full `content` and read it before taking task actions. Returning just the name, a preview, or nothing does not count.
+Skill instructions already in context count as loaded. Reuse them across turns and tasks unless they’ve changed or the user asks for a reload. Refer to supporting files only as needed, using the supplied resource base when available. A missing base alone is no reason to search for the skill directory.
