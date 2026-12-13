@@ -16,6 +16,10 @@ export default [
     when: { sdk: true, ptcLanguage: ['typescript', 'python'] }, add: { file: 'text/output.md' },
   },
   {
+    id: 'runtime-skill', target: 'section:dsh-config:runtime-tooling-guidance:skill', slot: 'runtime',
+    when: { toolsPresent: ['skill'] }, add: { file: 'text/skill.md' },
+  },
+  {
     id: 'runtime-grep', target: 'section:dsh-config:runtime-tooling-guidance:grep', slot: 'runtime',
     when: { grepRegex: true }, add: { file: 'text/grep.md' },
   },
