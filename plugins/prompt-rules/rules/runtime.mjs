@@ -28,6 +28,10 @@ export default [
     when: { grepRegex: true }, add: { file: 'text/grep.md' },
   },
   {
+    id: 'runtime-grep-typescript', target: 'section:dsh-config:runtime-tooling-guidance:grep-typescript', slot: 'runtime',
+    when: { grepRegex: true, sdk: true, ptcLanguage: 'typescript' }, add: { file: 'text/grep-typescript.md' },
+  },
+  {
     id: 'runtime-background', target: 'section:dsh-config:runtime-tooling-guidance:background', slot: 'runtime',
     when: { notifications: true }, add: { file: 'text/background.md' },
   },

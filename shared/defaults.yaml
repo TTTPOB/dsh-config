@@ -4,6 +4,9 @@ localPlugins:
   - id: prompt-rules
     module: prompt-rules/index.mjs
     config: {}
+  - id: grep-escape-reminder
+    module: grep-escape-reminder.mjs
+    config: {}
   - id: skill-reload-reminder
     module: skill-reload-reminder.mjs
     config: {}

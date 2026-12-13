@@ -117,6 +117,14 @@ function mount(config, { services = {}, schemas = [] } = {}) {
 }
 
 const tool = (name, properties = {}) => ({ name, parameters: { properties } });
+test('grep call examples only appear with a TypeScript SDK and a visible grep pattern', async () => {
+  for (const [language, visible] of [['typescript', true], ['python', true], [undefined, true], ['typescript', false]]) {
+    const policy = mount({}, { services: { ptcRuntime: { language } }, schemas: visible ? [tool('grep', { pattern: {} })] : [] });
+    const result = await policy.assemble(language ? [[800, part('tools:ptc-only')], [5000, part('tools:sdk', 'interface ToolArgsMap {}')]] : []);
+    assert.equal(runtimeText(result.sections).includes('tools.grep('), language === 'typescript' && visible);
+  }
+});
+
 const sections = [
   [-1000, part('harness:identity')], [0, part('deployment:persona-prefix')], [80, part('active-context')],
   [100, part('dsh-prompt-overlay:kernel')], [500, part('plan:policy')], [600, part('team:policy')],

@@ -9,6 +9,10 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 两个 Office 插件的 TypeScript 源码都在 [plugins-src](<../plugins-src/README.md>)；修改后运行 `pnpm build:word` 或 `pnpm build:powerpoint`，部署和打包读取已提交的 [word.mjs](<word.mjs>) 与 [powerpoint.mjs](<powerpoint.mjs>)。Word skill 由私有 helper 目录提供，公开模块不含正文；PowerPoint skill 在构建时嵌入 powerpoint.mjs。
 
+## 搜索转义提醒
+
+[grep-escape-reminder.mjs](<grep-escape-reminder.mjs>) 在 grep 报括号、字符类或量词解析错误、使用否定 include 失败，或实际参数含退格符（即使搜索成功）时追加提示，不修改结果或自动重试。TypeScript PTC 的写法示例由 prompt-rules 按执行环境注入。
+
 ## Qwen 工具调用兼容
 
 [run-code-description-default.mjs](<run-code-description-default.mjs>) 在 Qwen 模型完成 `run_code` 调用时，将缺失或无效的 `description` 补为 `[placeholder]`。其他模型、增量事件和无法解析为 JSON 对象的参数保持原样；执行器仍负责工具校验。
