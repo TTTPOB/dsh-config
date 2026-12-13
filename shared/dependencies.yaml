@@ -12,7 +12,7 @@ retiredGlobalOverrides:
   - "@earendil-works/pi-ai"
 verifiedCompatibility:
   "@deepseek-ai/dsh-agent-preset-registry@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
-  "@deepseek-ai/dsh-api-session-controller@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-api-session-controller@0.3.0-rc.1-fork2": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-client-remote-connection@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-jobs@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-jobs-local@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
@@ -68,8 +68,8 @@ packages:
   - package: "@deepseek-ai/dsh-api-session-controller"
     scope: global-override
     policy: release
-    version: 0.3.0-rc.1-fork1
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-api-session-controller-0.3.0-rc.1-fork1.tgz
+    version: 0.3.0-rc.1-fork2
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork6/deepseek-ai-dsh-api-session-controller-0.3.0-rc.1-fork2.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-query"
     scope: global-override
@@ -193,6 +193,24 @@ packages:
     version: 0.3.0-rc.1-fork1
     url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-client-ui-plugin-manager-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
+  - package: "@deepseek-ai/dsh-client-ui-session-status"
+    scope: global-override
+    policy: release
+    version: 0.3.0-rc.1-fork1
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork6/deepseek-ai-dsh-client-ui-session-status-0.3.0-rc.1-fork1.tgz
+    resetSelectors: true
+  - package: "@deepseek-ai/dsh-client-ui-workspace"
+    scope: global-override
+    policy: release
+    version: 0.3.0-rc.1-fork1
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork6/deepseek-ai-dsh-client-ui-workspace-0.3.0-rc.1-fork1.tgz
+    resetSelectors: true
+  - package: "@deepseek-ai/dsh-client-ui-subagent"
+    scope: global-override
+    policy: release
+    version: 0.3.0-rc.1-fork1
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork6/deepseek-ai-dsh-client-ui-subagent-0.3.0-rc.1-fork1.tgz
+    resetSelectors: true
   - package: "@deepseek-ai/dsh-client-ui-sidebar-terminal"
     scope: global-override
     policy: release
@@ -272,8 +290,8 @@ packages:
   - package: dsh-better-sidebar
     scope: profile
     policy: release
-    version: 0.32.1-fork2
-    url: https://github.com/TTTPOB/DSH-better-sidebar/releases/download/v0.32.1-fork2/dsh-better-sidebar-0.32.1-fork2.tgz
+    version: 0.32.1-fork3
+    url: https://github.com/TTTPOB/DSH-better-sidebar/releases/download/v0.32.1-fork3/dsh-better-sidebar-0.32.1-fork3.tgz
     profiles: [web]
     required: true
     patchOnly: true
