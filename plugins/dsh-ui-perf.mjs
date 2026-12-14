@@ -242,9 +242,198 @@ function startSlotCounts() {
   refresh()
 }
 
+// Wrap only the two client factories that own process groups and tool rows.
+// React still owns every child. The original scrollport and row refs stay intact.
+function startGroupWindow() {
+  const loader = window.__ModuleLoader__
+  if (loader?.mode !== 'queue' || typeof loader.create !== 'function' || !Array.isArray(loader.pendingQueue)
+      || !window.IntersectionObserver || !window.ResizeObserver) return
+
+  const mounted = new Set()
+  let flush = callback => callback()
+  let full = false
+  function showAll(event) {
+    if (event.type === 'keydown') {
+      if (!(event.ctrlKey || event.metaKey) || !['f', 'a'].includes(event.key.toLowerCase())) return
+      if (event.key.toLowerCase() === 'a' && event.target.closest?.('input,textarea,[contenteditable=true]')) return
+    }
+    full = true
+    flush(() => { for (const show of mounted) show() })
+  }
+
+  // Each scrollport shares one observer pair per level, even on cold loads
+  // with thousands of nested calls. Detach a row when React releases it.
+  function runtime(jsx, React, tool) {
+    const ports = new WeakMap()
+    function observe(root, element, onSize, onVisibility) {
+      let port = ports.get(root)
+      if (!port) {
+        const rows = new Map()
+        const resize = new ResizeObserver(entries => {
+          for (const entry of entries) rows.get(entry.target)?.onSize(entry.contentRect)
+        })
+        const visibility = new IntersectionObserver(entries => {
+          for (const entry of entries) rows.get(entry.target)?.onVisibility(entry.isIntersecting)
+        }, { root, rootMargin: tool ? '900px 0px' : '1800px 0px' })
+        port = { rows, resize, visibility }
+        ports.set(root, port)
+      }
+      port.rows.set(element, { onSize, onVisibility })
+      port.resize.observe(element)
+      port.visibility.observe(element)
+      return () => {
+        port.rows.delete(element)
+        port.resize.unobserve(element)
+        port.visibility.unobserve(element)
+      }
+    }
+
+    const sizes = new WeakMap()
+    // Cache by the live store or result object, never retain a closed session.
+    function Windowed({ children, owner, id, contentRef, active }) {
+      const ownRef = React.useRef(null)
+      const ref = contentRef ?? ownRef
+      const pinned = React.useRef(false)
+      const cache = React.useMemo(() => {
+        if (!sizes.has(owner)) sizes.set(owner, new Map())
+        return sizes.get(owner)
+      }, [owner])
+      const [space, setSpace] = React.useState(() => {
+        const saved = cache.get(id)
+        return saved?.far && saved.windowWidth === innerWidth ? saved : null
+      })
+      React.useEffect(() => {
+        const element = ref.current
+        const root = element?.closest('[data-conversation-scroll]')
+        if (!root || active || full || pinned.current) { setSpace(null); return }
+        let far = false
+        function show() {
+          pinned.current = true
+          cache.delete(id)
+          setSpace(null)
+        }
+        function sync() {
+          const saved = cache.get(id)
+          if (!saved || pinned.current) return
+          if (far && (element.contains(document.activeElement) || getSelection()?.containsNode(element, true))) return
+          saved.far = far
+          setSpace(far ? saved : null)
+        }
+        const stop = observe(root, element, ({ width, height }) => {
+          if (!width || !height || pinned.current) return
+          if (element.firstElementChild?.hasAttribute('data-dsh-ui-perf-space')) {
+            if (cache.get(id)?.width !== width) { cache.delete(id); setSpace(null) }
+            return
+          }
+          cache.set(id, { width, height, windowWidth: innerWidth, far })
+          sync()
+        }, visible => {
+          far = !visible
+          sync()
+        })
+        element.addEventListener('pointerdown', show, true)
+        element.addEventListener('focusin', show)
+        if (!mounted.size) {
+          window.addEventListener('keydown', showAll, true)
+          window.addEventListener('beforeprint', showAll)
+        }
+        mounted.add(show)
+        return () => {
+          stop()
+          element.removeEventListener('pointerdown', show, true)
+          element.removeEventListener('focusin', show)
+          mounted.delete(show)
+          if (!mounted.size) {
+            window.removeEventListener('keydown', showAll, true)
+            window.removeEventListener('beforeprint', showAll)
+            full = false
+          }
+        }
+      }, [active, id, cache, ref])
+      // After a width change, real rows can have the same height as the spacer.
+      // In that case ResizeObserver needs a fresh observation after React commits.
+      React.useEffect(() => {
+        if (space || active || pinned.current || cache.has(id)) return
+        const element = ref.current
+        const port = ports.get(element?.closest('[data-conversation-scroll]'))
+        if (!port?.rows.has(element)) return
+        port.resize.unobserve(element)
+        port.resize.observe(element)
+      }, [space, active, cache, id, ref])
+      const placeholder = !full && !active && space && cache.get(id) === space
+        ? jsx.jsx('div', { 'data-dsh-ui-perf-space': tool ? 'tool' : 'group', style: { height: space.height } }) : null
+      return tool ? React.cloneElement(children, { ref }, placeholder ?? children.props.children) : placeholder ?? children
+    }
+
+    function Members({ children, contentRef, groupKey, useChatGroup }) {
+      const closed = useChatGroup(groupKey, group => group?.data.closed)
+      return jsx.jsx(Windowed, { children, contentRef, owner: children.props.nodeStore,
+        id: groupKey + ':' + children.props.members.length, active: closed !== true || children.props.members.length < 8 })
+    }
+
+    function groupRow(type, props, ...args) {
+      if (type === 'div' && props?.['data-step-process'] && props['data-group-expanded-mode']
+          && Array.isArray(props.children) && props.children.length === 2) {
+        const [header, body] = props.children
+        const content = body?.props?.children
+        const children = content?.props?.children
+        const contentRef = content?.props?.ref
+        const useChatGroup = header?.props?.children?.props?.useChatGroup
+        const groupKey = props['data-chat-group-key']
+        if (body?.props?.['data-step-process-body'] && content?.props?.['data-step-process-content']
+            && contentRef && typeof contentRef === 'object' && typeof useChatGroup === 'function'
+            && typeof groupKey === 'string' && Array.isArray(children?.props?.members)
+            && typeof children.props.nodeStore === 'object' && children.props.nodeStore) {
+          const windowed = jsx.jsx(Members, { children, contentRef, groupKey, useChatGroup })
+          const next = React.cloneElement(content, null, windowed)
+          props = { ...props, children: [header, React.cloneElement(body, null, next)] }
+        }
+      }
+      return jsx.jsxs(type, props, ...args)
+    }
+
+    function toolRow(type, props, ...args) {
+      const node = jsx.jsx(type, props, ...args)
+      const id = props?.['data-chat-call-id']
+      if (type !== 'div' || !id || props.ref || props['data-chat-anchor-key'] !== 'call:' + id) return node
+      const branch = props.children?.props
+      const block = branch?.block ?? branch?.children?.[0]?.props?.call?.block
+      if (block?.callId !== id) return node
+      return jsx.jsx(Windowed, { children: node, owner: block, id, active: block.kind !== 'tool-result' }, ...args)
+    }
+    return tool ? { ...jsx, jsx: toolRow } : { ...jsx, jsxs: groupRow }
+  }
+
+  function wrap(registration) {
+    const tool = registration.id === '@deepseek-ai/dsh-client-ui-tool'
+    if ((!tool && registration.id !== '@deepseek-ai/dsh-client-ui-chat') || registration.chunk !== undefined) return registration
+    return { ...registration, factory(require) {
+      let local
+      return registration.factory(new Proxy(require, {
+        apply(target, receiver, args) {
+          const value = Reflect.apply(target, receiver, args)
+          if (args[0] === 'react-dom' && typeof value.flushSync === 'function') flush = value.flushSync
+          if (args[0] !== 'react/jsx-runtime') return value
+          if (typeof value?.jsx !== 'function' || typeof value.jsxs !== 'function') return value
+          return local ??= runtime(value, require('react'), tool)
+        },
+      }))
+    } }
+  }
+  const create = loader.create
+  loader.create = function (...args) {
+    const queue = this.pendingQueue
+    for (let i = 0; i < queue.length; i++) queue[i] = wrap(queue[i])
+    const system = create.apply(this, args)
+    const load = this.load
+    this.load = function (registration) { return load.call(this, wrap(registration)) }
+    return system
+  }
+}
+
 /** Inject the page-local optimization on each new Web page. */
 export function apply(ctx) {
   ctx.on('webserver/index-inject', table => {
-    table.push({ kind: 'script', placement: 'body', text: `(${startUiPerf.toString()})();(${startSlotCounts.toString()})()` })
+    table.push({ kind: 'script', placement: 'body', text: `(${startUiPerf.toString()})();(${startSlotCounts.toString()})();(${startGroupWindow.toString()})()` })
   })
 }
