@@ -4,6 +4,9 @@ localPlugins:
   - id: prompt-rules
     module: prompt-rules/index.mjs
     config: {}
+  - id: dsh-ui-perf
+    module: dsh-ui-perf.mjs
+    config: {}
   - id: grep-escape-reminder
     module: grep-escape-reminder.mjs
     config: {}
