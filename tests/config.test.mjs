@@ -14,12 +14,12 @@ function fixture(t) {
 
 const example = join(root, 'examples/workstation-machine.yaml');
 
-function renderQuotaFixture(t, configure) {
+function renderQuotaFixture(t, configure, catalog) {
   const machine = readYaml(join(root, 'examples/server-machine.yaml'));
   const path = join(fixture(t), 'machine.yaml');
   configure(machine);
   writeFileSync(path, JSON.stringify(machine));
-  const { rendered } = renderMachine(path, 'quota-test', undefined, { stage: false });
+  const { rendered } = renderMachine(path, 'quota-test', catalog, { stage: false });
   return {
     rows: validatePatch(rendered.web).filter(({ entry }) => entry.id === 'dsh-credits'),
     webPackage: JSON.parse(rendered.webPackage),
@@ -28,12 +28,15 @@ function renderQuotaFixture(t, configure) {
 }
 
 test('quota generates one Web-only plugin with a metric per selected account/window', t => {
+  const catalog = readYaml(join(root, 'shared/dependencies.yaml'));
+  const credits = catalog.packages.find(item => item.package === 'dsh-credits');
+  credits.url = 'https://example.invalid/quota-fixture.tgz';
   const { rows, webPackage, workspace } = renderQuotaFixture(t, machine => {
     machine.quota.accounts.unshift({ id: '12', label: 'A' });
     machine.providers.set['klaude-cl'] = { baseURL: 'https://llm.example.invalid:8443/v1', apiKeyEnv: 'MOCK_LLM_KEY' };
     machine.installation = { webPackage: { dsh: { profile: { bundles: ['dsh-credits', 'existing-bundle'] } } } };
-  });
-  assert.equal(webPackage.dependencies['dsh-credits'], '0.4.5');
+  }, catalog);
+  assert.equal(webPackage.dependencies['dsh-credits'], credits.url);
   assert.ok(webPackage.dsh.profile.bundles.includes('existing-bundle'));
   assert.ok(!webPackage.dsh.profile.bundles.includes('dsh-credits'));
   assert.equal(workspace.overrides['dsh-credits'], undefined);
