@@ -242,7 +242,7 @@ function startSlotCounts() {
   refresh()
 }
 
-// Wrap only the two client factories that own process groups and tool rows.
+// Keep all runtime overrides local to the chat, tool and trajectory factories.
 // React still owns every child. The original scrollport and row refs stay intact.
 function startGroupWindow() {
   const loader = window.__ModuleLoader__
@@ -404,14 +404,67 @@ function startGroupWindow() {
     return tool ? { ...jsx, jsx: toolRow } : { ...jsx, jsxs: groupRow }
   }
 
+  // The table and its search index parse the same bounded Markdown previews.
+  // Retain only short string pairs in this page, not records or view instances.
+  function trajectoryPreviews(mod) {
+    const cache = new Map()
+    return { ...mod, extractMarkdownPlainText(text, ...rest) {
+      if (rest.length || typeof text !== 'string' || text.length > 2048) return mod.extractMarkdownPlainText(text, ...rest)
+      if (cache.has(text)) return cache.get(text)
+      const result = mod.extractMarkdownPlainText(text)
+      if (typeof result === 'string' && result.length <= 4096) {
+        if (cache.size >= 512) cache.delete(cache.keys().next().value)
+        cache.set(text, result)
+      }
+      return result
+    } }
+  }
+
+  // The ledger starts at the tail. Reuse only its measured viewport, never a
+  // session's scroll position. TanStack reads the offset lazily on first mount.
+  function trajectoryTable(mod) {
+    let measured
+    return { ...mod, useVirtualizer(options) {
+      const ledger = options.enabled && options.count > 0 && options.anchorTo === 'end'
+        && options.followOnAppend === 'auto' && options.initialOffset === undefined
+        && options.initialRect && typeof options.estimateSize === 'function'
+      if (!ledger) return mod.useVirtualizer(options)
+      const prior = measured?.windowHeight === innerHeight && measured.windowWidth === innerWidth ? measured : null
+      const initialRect = prior?.rect ?? options.initialRect
+      const table = mod.useVirtualizer({ ...options, initialRect, initialOffset() {
+        let total = options.scrollMargin ?? 0
+        for (let i = 0; i < options.count; i++) total += options.estimateSize(i)
+        return Math.max(0, total + (prior?.extra ?? 0) - initialRect.height)
+      } })
+      const rect = table.scrollRect
+      if (table.scrollElement?.hasAttribute('data-trajectory-scroll') && rect?.height > 0 && rect.height <= innerHeight) {
+        // Account for non-row space at the tail without forcing browser layout.
+        const delta = table.scrollOffset + rect.height - table.getTotalSize() - (options.scrollMargin ?? 0)
+        const extra = table.scrollOffset > 0 && delta >= 0 && delta < rect.height ? delta : 0
+        measured = { rect: { width: rect.width, height: rect.height }, windowHeight: innerHeight, windowWidth: innerWidth, extra }
+      }
+      return table
+    } }
+  }
+
   function wrap(registration) {
     const tool = registration.id === '@deepseek-ai/dsh-client-ui-tool'
-    if ((!tool && registration.id !== '@deepseek-ai/dsh-client-ui-chat') || registration.chunk !== undefined) return registration
+    const trajectory = registration.id === '@deepseek-ai/dsh-client-ui-trajectory'
+    if ((!trajectory && !tool && registration.id !== '@deepseek-ai/dsh-client-ui-chat') || registration.chunk !== undefined) return registration
     return { ...registration, factory(require) {
-      let local
+      let local, previews, table
       return registration.factory(new Proxy(require, {
         apply(target, receiver, args) {
           const value = Reflect.apply(target, receiver, args)
+          if (trajectory) {
+            if (args[0] === '@deepseek-ai/dsh-client-ui-primitives/client' && typeof value?.extractMarkdownPlainText === 'function') {
+              return previews ??= trajectoryPreviews(value)
+            }
+            if (args[0] === '@tanstack/react-virtual' && typeof value?.useVirtualizer === 'function') {
+              return table ??= trajectoryTable(value)
+            }
+            return value
+          }
           if (args[0] === 'react-dom' && typeof value.flushSync === 'function') flush = value.flushSync
           if (args[0] !== 'react/jsx-runtime') return value
           if (typeof value?.jsx !== 'function' || typeof value.jsxs !== 'function') return value

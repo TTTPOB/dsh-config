@@ -19,7 +19,7 @@ function boot() {
   const window = { __ModuleLoader__: loader, IntersectionObserver: class {}, ResizeObserver: class {} }
   const document = { head: { querySelectorAll: () => [] } }
   const MutationObserver = class { observe() {} disconnect() {} }
-  for (const script of scripts) runInNewContext(script.text, { window, document, MutationObserver })
+  for (const script of scripts) runInNewContext(script.text, { window, document, MutationObserver, innerWidth: 1200, innerHeight: 800 })
   loader.create()
   loader.load(entry('@deepseek-ai/dsh-client-ui-tool'))
   loader.load(entry('unrelated'))
@@ -27,7 +27,12 @@ function boot() {
   const jsx = Object.freeze({ jsx: render, jsxs: render })
   const react = { cloneElement: (node, props, children) => render(node.type, { ...node.props, ...props, children }) }
   const load = id => factories.get(id)(name => name === 'react' ? react : jsx)
-  return { jsx, load }
+  loader.load({ id: '@deepseek-ai/dsh-client-ui-trajectory', factory: require => ({
+    preview: require('@deepseek-ai/dsh-client-ui-primitives/client').extractMarkdownPlainText,
+    table: require('@tanstack/react-virtual').useVirtualizer,
+  }) })
+  const trajectory = mod => factories.get('@deepseek-ai/dsh-client-ui-trajectory')(() => mod)
+  return { jsx, load, trajectory }
 }
 
 test('tool rows preserve their anchors and leave foreign JSX and unfamiliar tool views untouched', () => {
@@ -63,4 +68,36 @@ test('a queued chat keeps the header and body ref, and never windows a running g
   assert.equal(members.type(members.props).props.active, true)
   closed = true
   assert.equal(members.type(members.props).props.active, false)
+})
+
+test('trajectory shares repeated previews but never reuses different inputs or extraction options', () => {
+  let parses = 0
+  const { preview } = boot().trajectory({ extractMarkdownPlainText(text, prefix = '') {
+    parses++
+    return prefix + text.toUpperCase()
+  } })
+  assert.equal(preview('one'), 'ONE')
+  assert.equal(preview('two'), 'TWO')
+  assert.equal(preview('one'), 'ONE')
+  assert.equal(parses, 2)
+  assert.equal(preview('one', '>'), '>ONE')
+  for (let i = 0; i < 2000; i++) preview(String(i))
+  const before = parses
+  assert.equal(preview('one'), 'ONE')
+  assert.equal(parses, before + 1)
+})
+
+test('trajectory seeds the current tail, not a stale row offset or an explicit jump', () => {
+  const { table } = boot().trajectory({ useVirtualizer(options) {
+    return { options, scrollElement: { hasAttribute: () => true }, scrollRect: { width: 840, height: 510 },
+      scrollOffset: 550, getTotalSize: () => 1000 }
+  } })
+  const rows = { enabled: true, anchorTo: 'end', followOnAppend: 'auto', count: 40,
+    scrollMargin: 30, estimateSize: () => 25, initialRect: { width: 0, height: 400 } }
+  assert.equal(table(rows).options.initialOffset(), 630)
+  assert.equal(table({ ...rows, count: 50 }).options.initialOffset(), 800)
+  assert.equal(table({ ...rows, count: 3 }).options.initialOffset(), 0)
+  const jump = { ...rows, initialOffset: 127 }
+  assert.equal(table(jump).options, jump)
+  assert.equal(table({ ...rows, enabled: false }).options.initialOffset, undefined)
 })
