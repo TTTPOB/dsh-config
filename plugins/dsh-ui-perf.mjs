@@ -160,9 +160,91 @@ function startUiPerf() {
   refresh()
 }
 
+// Keep :has() out of positional stylesheet filters. Chromium otherwise invalidates
+// unrelated subtrees even when the menu and the session panel are both closed.
+function startSlotCounts() {
+  const menu = 'style[data-plugin="@deepseek-ai/dsh-client-ui-primitives"][data-path="src/client/Menu.module.css"]'
+  const panel = 'style[data-plugin="@deepseek-ai/dsh-client-ui-session-panel"][data-path="src/client/SessionPanel.module.css"]'
+  const sheets = `${menu},${panel}`
+  const patches = new Map()
+
+  function patch(style) {
+    const isMenu = style.matches(menu)
+    const changes = []
+    for (const rule of style.sheet.cssRules) {
+      const before = rule.selectorText
+      if (!before?.includes(':has(')) continue
+      const match = isMenu
+        ? /^(\.[\w-]+_viewport )\[data-slot-item\]:nth-child\(n\s*\+\s*2 of (\[data-slot-item\]:has\(.+\))\)$/.exec(before)
+        : /^(\.[\w-]+_section):nth-child\(n\s*\+\s*2 of (.+?)\)(?:, \1:nth-last-child\(n\s*\+\s*2 of \2\))?$/.exec(before)
+      if (!match) continue
+      const [, base, filter] = match
+      const grip = before.includes(':nth-last-child(')
+      if (!isMenu && (!filter.startsWith(`${base}:`) || grip !== filter.includes('_grip'))) continue
+      const attr = `data-dsh-ui-perf-${isMenu ? 'menu-row' : grip ? 'movable' : 'section'}`
+      const after = before.replaceAll(` of ${filter})`, ` of [${attr}])`)
+      if (after.includes(':has(') || !after.split(', ').every(part => CSS.supports(`selector(${part})`))) return
+      changes.push({ rule, after, attr, filter, candidate: isMenu ? `${base}[data-slot-item]` : base })
+    }
+    if (new Set(changes.map(c => c.attr)).size !== (isMenu ? 1 : 2)) return
+    for (const change of changes) change.rule.selectorText = change.after
+    patches.set(style, changes)
+  }
+
+  function sync(node, changes) {
+    for (const { attr, filter, candidate } of changes) {
+      if (node.matches(candidate)) node.toggleAttribute(attr, node.matches(filter))
+      else if (node.hasAttribute(attr)) node.removeAttribute(attr)
+    }
+  }
+
+  // Only an insertion, removal or attribute change inside a candidate can
+  // change its membership. CSS still owns sibling order and both directions.
+  const body = new MutationObserver(records => {
+    const changes = [...patches.values()].flat()
+    const selector = changes.map(c => c.candidate).join(',')
+    const dirty = new Set()
+    for (const { target, addedNodes, type } of records) {
+      if (type === 'attributes' && changes.some(c => target.hasAttribute(c.attr))) dirty.add(target)
+      for (let node = target.closest(selector); node; node = node.parentElement?.closest(selector)) dirty.add(node)
+      for (const node of addedNodes) {
+        if (node.nodeType !== 1) continue
+        if (node.matches(selector)) dirty.add(node)
+        if (node.childElementCount) for (const child of node.querySelectorAll(selector)) dirty.add(child)
+      }
+    }
+    for (const node of dirty) sync(node, changes)
+  })
+
+  function refresh() {
+    body.disconnect()
+    for (const [style, changes] of patches) {
+      if (!style.isConnected || changes.some(c => c.rule.parentStyleSheet !== style.sheet)) patches.delete(style)
+    }
+    for (const style of document.head.querySelectorAll(sheets)) {
+      if (style.sheet && !patches.has(style)) patch(style)
+    }
+    if (!patches.size) return
+    const changes = [...patches.values()].flat()
+    for (const node of document.body.querySelectorAll(changes.map(c => c.candidate).join(','))) sync(node, changes)
+    body.observe(document.body, { childList: true, subtree: true, attributes: true,
+      attributeFilter: ['class', 'hidden', 'role', 'data-slot', 'data-slot-item', 'data-session-panel-activities'] })
+  }
+  new MutationObserver(records => {
+    for (const { target, addedNodes, removedNodes } of records) {
+      if (target.parentElement?.matches(sheets) || target.matches?.(sheets) ||
+          [...addedNodes, ...removedNodes].some(node => node.matches?.(sheets))) {
+        refresh()
+        break
+      }
+    }
+  }).observe(document.head, { subtree: true, childList: true, characterData: true })
+  refresh()
+}
+
 /** Inject the page-local optimization on each new Web page. */
 export function apply(ctx) {
   ctx.on('webserver/index-inject', table => {
-    table.push({ kind: 'script', placement: 'body', text: `(${startUiPerf.toString()})()` })
+    table.push({ kind: 'script', placement: 'body', text: `(${startUiPerf.toString()})();(${startSlotCounts.toString()})()` })
   })
 }
