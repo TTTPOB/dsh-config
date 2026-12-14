@@ -1,3 +1,4 @@
+// Before adapting this patch to a DSH upgrade, see docs/note/dsh-ui-perf.md in dsh-config.
 /** Runs as a classic script immediately after the opening body tag. */
 function startUiPerf() {
   const sources = {
