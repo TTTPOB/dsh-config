@@ -325,7 +325,7 @@ const agentsMdTemplate = 'AGENTS.md.njk';
 export function renderAgentsMd(machine) {
   const extra = machine.agentsMd;
   const fragment = extra ? '\n' + extra + (extra.endsWith('\n') ? '' : '\n') : '';
-  return templates.render(agentsMdTemplate, { fragment });
+  return templates.render(agentsMdTemplate, { fragment, safetyTransparency: machine.features?.safetyTransparency === true });
 }
 
 export function planAgentsMd(home, contents) {
