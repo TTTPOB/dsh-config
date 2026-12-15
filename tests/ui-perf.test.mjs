@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm'
 import { apply } from '../plugins/dsh-ui-perf.mjs'
 
 // Exercise the injected classic script, including both sides of loader startup.
-function boot() {
+function boot(env = {}, hooks = {}) {
   const scripts = []
   apply({ on(event, inject) { if (event === 'webserver/index-inject') inject(scripts) } })
   const factories = new Map()
@@ -16,16 +16,16 @@ function boot() {
       for (const registration of this.pendingQueue.splice(0)) this.load(registration)
     },
   }
-  const window = { __ModuleLoader__: loader, IntersectionObserver: class {}, ResizeObserver: class {} }
+  const window = { addEventListener() {}, removeEventListener() {}, __ModuleLoader__: loader, IntersectionObserver: class {}, ResizeObserver: class {} }
   const document = { head: { querySelectorAll: () => [] } }
   const MutationObserver = class { observe() {} disconnect() {} }
-  for (const script of scripts) runInNewContext(script.text, { window, document, MutationObserver, innerWidth: 1200, innerHeight: 800 })
+  for (const script of scripts) runInNewContext(script.text, { window, document, MutationObserver, innerWidth: 1200, innerHeight: 800, ...env })
   loader.create()
   loader.load(entry('@deepseek-ai/dsh-client-ui-tool'))
   loader.load(entry('unrelated'))
   const render = (type, props) => ({ type, props })
   const jsx = Object.freeze({ jsx: render, jsxs: render })
-  const react = { cloneElement: (node, props, children) => render(node.type, { ...node.props, ...props, children }) }
+  const react = { ...hooks, cloneElement: (node, props, children) => render(node.type, { ...node.props, ...props, children }) }
   const load = id => factories.get(id)(name => name === 'react' ? react : jsx)
   loader.load({ id: '@deepseek-ai/dsh-client-ui-trajectory', factory: require => ({
     preview: require('@deepseek-ai/dsh-client-ui-primitives/client').extractMarkdownPlainText,
@@ -68,6 +68,49 @@ test('a queued chat keeps the header and body ref, and never windows a running g
   assert.equal(members.type(members.props).props.active, true)
   closed = true
   assert.equal(members.type(members.props).props.active, false)
+})
+
+test('divider changes leave distant calls unmounted, even across store replacement', () => {
+  const root = {}
+  let element, resize, intersect, state, cleanup
+  const observer = bind => class {
+    constructor(notify) { bind(notify) }
+    observe() {}
+    unobserve() {}
+  }
+  const env = {
+    ResizeObserver: observer(notify => { resize = rect => notify([{ target: element, contentRect: rect }]) }),
+    IntersectionObserver: observer(notify => { intersect = visible => notify([{ target: element, isIntersecting: visible }]) }),
+    getSelection: () => null,
+  }
+  const { load } = boot(env, {
+    useState(init) { state = init(); return [state, value => { state = value }] },
+    useRef(value) { return { current: value === null ? element : value } },
+    useEffect(start) { cleanup = start() },
+  })
+  const tools = load('@deepseek-ai/dsh-client-ui-tool')
+  function mount(time) {
+    element = { closest: () => root, contains: () => false, addEventListener() {}, removeEventListener() {} }
+    const block = { callId: 'call', kind: 'tool-result', time }
+    const row = tools.jsx('div', { 'data-chat-call-id': 'call', 'data-chat-anchor-key': 'call:call', children: { props: { block } } })
+    return row.type(row.props).props.children
+  }
+  mount(1)
+  resize({ width: 640, height: 150 })
+  intersect(false)
+  element.firstElementChild = { hasAttribute: () => true }
+  resize({ width: 500, height: 150 })
+  assert.equal(state.height, 150)
+  cleanup()
+  assert.equal(mount(1).props.style.height, 150)
+  intersect(true)
+  assert.equal(state, null)
+  resize({ width: 500, height: 210 })
+  intersect(false)
+  assert.equal(state.height, 210)
+  cleanup()
+  assert.equal(mount(2).props.block.time, 2)
+  cleanup()
 })
 
 test('trajectory shares repeated previews but never reuses different inputs or extraction options', () => {

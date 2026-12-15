@@ -288,45 +288,45 @@ function startGroupWindow() {
       }
     }
 
-    const sizes = new WeakMap()
-    // Cache by the live store or result object, never retain a closed session.
-    function Windowed({ children, owner, id, contentRef, active }) {
+    // A session switch rebuilds the store and result objects. Remember only
+    // offscreen heights, keyed by the original event identity, not React objects.
+    const heights = new Map()
+    function Windowed({ children, id, contentRef, active }) {
       const ownRef = React.useRef(null)
       const ref = contentRef ?? ownRef
       const pinned = React.useRef(false)
-      const cache = React.useMemo(() => {
-        if (!sizes.has(owner)) sizes.set(owner, new Map())
-        return sizes.get(owner)
-      }, [owner])
-      const [space, setSpace] = React.useState(() => {
-        const saved = cache.get(id)
-        return saved?.far && saved.windowWidth === innerWidth ? saved : null
-      })
+      const [space, setSpace] = React.useState(() => active ? null : heights.get(id) ?? null)
       React.useEffect(() => {
         const element = ref.current
         const root = element?.closest('[data-conversation-scroll]')
         if (!root || active || full || pinned.current) { setSpace(null); return }
         let far = false
+        let height = heights.get(id)?.height
         function show() {
           pinned.current = true
-          cache.delete(id)
+          heights.delete(id)
           setSpace(null)
         }
         function sync() {
-          const saved = cache.get(id)
-          if (!saved || pinned.current) return
-          if (far && (element.contains(document.activeElement) || getSelection()?.containsNode(element, true))) return
-          saved.far = far
-          setSpace(far ? saved : null)
-        }
-        const stop = observe(root, element, ({ width, height }) => {
-          if (!width || !height || pinned.current) return
-          if (element.firstElementChild?.hasAttribute('data-dsh-ui-perf-space')) {
-            if (cache.get(id)?.width !== width) { cache.delete(id); setSpace(null) }
+          if (pinned.current) return
+          if (!far) {
+            heights.delete(id)
+            setSpace(null)
             return
           }
-          cache.set(id, { width, height, windowWidth: innerWidth, far })
-          sync()
+          if (!height || element.contains(document.activeElement) || getSelection()?.containsNode(element, true)) return
+          const saved = { id, height }
+          heights.delete(id)
+          if (heights.size >= (tool ? 4096 : 512)) heights.delete(heights.keys().next().value)
+          heights.set(id, saved)
+          setSpace(saved)
+        }
+        const stop = observe(root, element, rect => {
+          // A spacer's width follows the divider. Its height stays an estimate
+          // until intersection mounts real content in the prefetch margin.
+          if (!rect.width || !rect.height || pinned.current || element.firstElementChild?.hasAttribute('data-dsh-ui-perf-space')) return
+          height = rect.height
+          if (far) sync()
         }, visible => {
           far = !visible
           sync()
@@ -349,26 +349,19 @@ function startGroupWindow() {
             full = false
           }
         }
-      }, [active, id, cache, ref])
-      // After a width change, real rows can have the same height as the spacer.
-      // In that case ResizeObserver needs a fresh observation after React commits.
-      React.useEffect(() => {
-        if (space || active || pinned.current || cache.has(id)) return
-        const element = ref.current
-        const port = ports.get(element?.closest('[data-conversation-scroll]'))
-        if (!port?.rows.has(element)) return
-        port.resize.unobserve(element)
-        port.resize.observe(element)
-      }, [space, active, cache, id, ref])
-      const placeholder = !full && !active && space && cache.get(id) === space
+      }, [active, id, ref])
+      const placeholder = !full && !active && space?.id === id
         ? jsx.jsx('div', { 'data-dsh-ui-perf-space': tool ? 'tool' : 'group', style: { height: space.height } }) : null
       return tool ? React.cloneElement(children, { ref }, placeholder ?? children.props.children) : placeholder ?? children
     }
 
     function Members({ children, contentRef, groupKey, useChatGroup }) {
       const closed = useChatGroup(groupKey, group => group?.data.closed)
-      return jsx.jsx(Windowed, { children, contentRef, owner: children.props.nodeStore,
-        id: groupKey + ':' + children.props.members.length, active: closed !== true || children.props.members.length < 8 })
+      const { nodeStore, members } = children.props
+      const first = nodeStore.get?.(members[0]?.key)
+      const time = first?.location?.turn?.start?.time ?? first?.data?.time
+      const id = JSON.stringify([time, groupKey, members.length, members.at(-1)?.key])
+      return jsx.jsx(Windowed, { children, contentRef, id, active: closed !== true || members.length < 8 })
     }
 
     function groupRow(type, props, ...args) {
@@ -399,7 +392,7 @@ function startGroupWindow() {
       const branch = props.children?.props
       const block = branch?.block ?? branch?.children?.[0]?.props?.call?.block
       if (block?.callId !== id) return node
-      return jsx.jsx(Windowed, { children: node, owner: block, id, active: block.kind !== 'tool-result' }, ...args)
+      return jsx.jsx(Windowed, { children: node, id: `${block.time}:${id}`, active: block.kind !== 'tool-result' }, ...args)
     }
     return tool ? { ...jsx, jsx: toolRow } : { ...jsx, jsxs: groupRow }
   }
