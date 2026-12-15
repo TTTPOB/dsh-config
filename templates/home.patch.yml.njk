@@ -71,6 +71,9 @@
     - id: secret-redact
       name: dsh-secret-redact
       config:
+[% if machine.secretRedactRulesPath %]
+        rulesPath: [[ machine.secretRedactRulesPath | dump ]]
+[% endif %]
         # Statistical detection is effectively off: candidates shorter than minLength are never scored.
         # Vendor formats, field/app rules and known-value propagation stay active.
         statistical:
