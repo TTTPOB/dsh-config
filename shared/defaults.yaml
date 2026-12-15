@@ -66,6 +66,9 @@ localPlugins:
     module: session-id-header.mjs
     config:
       providers: [klaude-cl]
+  - id: image-compression
+    module: image-compression.mjs
+    config: {}
   - id: request-compression
     module: request-compression.mjs
     config:
