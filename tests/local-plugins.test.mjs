@@ -7,6 +7,24 @@ import { spawnSync } from 'node:child_process';
 import { root, readYaml, renderMachine, validatePatch } from '../scripts/lib.mjs';
 import { planLocalPlugins } from '../scripts/local-plugins.mjs';
 
+test('compression follows the machine gateway prefix without leaking URL parameters or targeting other providers', t => {
+  const { machine, machinePath } = fixture(t);
+  delete machine.quota;
+  const base = new URL('https://gateway.example:9443/team/v1/?region=foo');
+  machine.providers = { set: { 'klaude-openai': { baseURL: base.href } } };
+  function rows() {
+    writeFileSync(machinePath, JSON.stringify(machine));
+    const { rendered } = renderMachine(machinePath, 'gateway', undefined, { stage: false });
+    return validatePatch(rendered.home).filter(row => row.entry.id === 'request-compression');
+  }
+  const entries = rows();
+  assert.equal(entries.length, 1);
+  assert.deepEqual(entries[0].entry.config.origins, [base.origin]);
+  assert.deepEqual(entries[0].entry.config.paths, ['responses', 'responses/compact'].map(p => new URL(p, base).pathname));
+  machine.providers = { set: { 'klaude-cl': { baseURL: base.href } } };
+  assert.equal(rows().length, 0);
+});
+
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'dsh-local-plugins-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

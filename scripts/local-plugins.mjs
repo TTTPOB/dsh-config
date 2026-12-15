@@ -18,7 +18,19 @@ export function resolveLocalPlugins(shared = [], machine, { home } = {}) {
   const local = machine.localPlugins ?? [];
   // Keep the existing absolute-path contract and validation for machine declarations.
   planLocalPlugins(local);
-  const inherited = shared.filter(entry => !local.some(row => row.id === entry.id));
+  const inherited = shared.filter(entry => !local.some(row => row.id === entry.id)).flatMap(entry => {
+    if (entry.module !== 'request-compression.mjs' || !entry.config?.provider) return [entry];
+    // Only target an explicitly configured gateway, never a provider's implicit upstream.
+    const { provider, ...options } = entry.config;
+    const base = machine.providers?.set?.[provider]?.baseURL;
+    if (!base) return [];
+    assert.ok(typeof base === 'string' && URL.canParse(base), 'Request compression requires a literal provider URL');
+    const url = new URL(base);
+    assert.ok(['http:', 'https:'].includes(url.protocol), 'Request compression requires HTTP(S)');
+    const prefix = url.pathname.replace(/\/+$/, '');
+    const paths = [`${prefix}/responses`, `${prefix}/responses/compact`];
+    return [{ ...entry, config: { origins: [url.origin], paths, ...options } }];
+  });
   if (!inherited.length) return local;
   home = resolveManagedHome(machine, home);
   const combined = [...inherited.map(entry => ({ ...entry, modulePath: join(home, 'plugins', entry.module ?? '') })), ...local];
