@@ -66,6 +66,14 @@ localPlugins:
     module: session-id-header.mjs
     config:
       providers: [klaude-cl]
+  - id: request-compression
+    module: request-compression.mjs
+    config:
+      provider: klaude-openai
+      algorithm: zstd
+      level: 3
+      minBytes: 65536
+      metrics: true
 rowOps:
   home:
     retire:
