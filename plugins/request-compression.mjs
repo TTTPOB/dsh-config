@@ -54,12 +54,12 @@ export function apply(ctx, { origins, paths, algorithm, level, minBytes, metrics
       if (body.length >= bytes) return original(input, init);
       headers.delete('content-length');
       headers.set('content-encoding', algorithm);
-      if (metrics) ctx.logger.info(`encoding=${algorithm} request_body_bytes=${bytes} request_wire_body_bytes=${body.length} request_compression_seconds=${((performance.now() - start) / 1000).toFixed(6)}`);
+      if (metrics) console.error(`[${name}] encoding=${algorithm} request_body_bytes=${bytes} request_wire_body_bytes=${body.length} request_compression_seconds=${((performance.now() - start) / 1000).toFixed(6)}`);
       // Never replay a POST after a transport or server error.
       return original(input, { ...init, headers, body });
     }
     globalThis.fetch = compressedFetch;
-    ctx.logger.info(`Request compression enabled: ${algorithm} level ${level}`);
+    if (metrics) console.error(`[${name}] enabled: ${algorithm} level ${level}`);
     return () => {
       active = false;
       if (globalThis.fetch === compressedFetch) globalThis.fetch = original;

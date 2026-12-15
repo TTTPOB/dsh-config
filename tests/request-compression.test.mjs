@@ -15,7 +15,8 @@ function setup(t, options = {}) {
   let dispose;
   t.after(() => { dispose?.(); globalThis.fetch = saved; });
   const { value } = Config['~standard'].validate({ origins: [origin], paths: [path], minBytes: Buffer.byteLength(body), ...options });
-  apply({ effect: fn => { dispose = fn(); }, logger: { info: s => logs.push(s) } }, value);
+  t.mock.method(console, 'error', s => logs.push(s));
+  apply({ effect: fn => { dispose = fn(); } }, value);
   return { calls, logs, original, dispose };
 }
 
