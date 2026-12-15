@@ -2,7 +2,7 @@
 
 仓库模块可以通过 localPlugins 纳入配置部署文件计划，见[安装指南](<../docs/install.md#本地-esm-插件>)。
 
-- [请求体压缩](<request-compression.mjs>)：在机器 `localPlugins` 中指定 `config.origins`（精确 HTTP(S) 源，不带末尾斜线）和 `config.paths`（精确路径）。先确认网关支持请求解压。默认 `algorithm: zstd`（可选 gzip）、`level: 3`、`minBytes: 65536`、`metrics: true`。插件包装 Host 的 fetch，仅压缩匹配的未编码 POST JSON 字符串，按 URL 而非模型筛选。日志记录压缩前后字节和压缩耗时，不含正文。禁用时移除声明并退役对应的 home 行。
+- [请求体压缩](<request-compression.mjs>)：在机器 `localPlugins` 中指定 `config.origins`（精确 HTTP(S) 源，不带末尾斜线）和 `config.paths`（精确路径）。先确认网关支持请求解压。默认 `algorithm: zstd`（可选 gzip）、`level: 3`、`minBytes: 65536`、`metrics: true`。插件包装 Host 的 fetch，仅压缩匹配的未编码 POST JSON 字符串，按 URL 而非模型筛选。开启指标时，Host 向标准错误流写入启用通知、压缩前后字节和压缩耗时，不含正文。禁用时移除声明并退役对应的 home 行。
 - [Word 与 Zotero 原生工具](<word.md>)
 - [PowerPoint 原生工具](<powerpoint.md>)
 
