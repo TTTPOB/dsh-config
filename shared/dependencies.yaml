@@ -271,8 +271,8 @@ packages:
     required: true
     patchOnly: true
     policy: release
-    version: 0.1.4
-    url: https://github.com/TTTPOB/dsh-secret-redact/releases/download/v0.1.4/dsh-secret-redact-0.1.4.tgz
+    version: 0.1.5
+    url: https://github.com/TTTPOB/dsh-secret-redact/releases/download/v0.1.5/dsh-secret-redact-0.1.5.tgz
   - package: dsh-workspace-envrc
     scope: profile
     patchOnly: true
