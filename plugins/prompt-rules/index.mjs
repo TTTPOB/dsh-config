@@ -4,6 +4,7 @@ import { applyRules, lintRules, SLOTS, slotMarker } from './engine.mjs';
 import { computeFacts } from './facts.mjs';
 import { DEFAULT_AGY_PROMPT_DIR, loadAgyProfile, projectAgy } from './agy.mjs';
 import { provider as agyProvider } from './rules/agy.mjs';
+import { installAgyGuard } from './agy-guard.mjs';
 import builtins from './rules/index.mjs';
 
 export const name = 'prompt-rules';
@@ -36,6 +37,7 @@ export function apply(ctx, config = {}) {
   const agyDir = config.agyPromptDir ? pathToFileURL(join(config.agyPromptDir, './') + '/') : DEFAULT_AGY_PROMPT_DIR;
   const warned = new Set();
   const counters = new Map();
+  const approveAgy = installAgyGuard(ctx);
   let agyProfile;
   function warn(section) {
     if (warned.has(section)) return;
@@ -66,10 +68,7 @@ export function apply(ctx, config = {}) {
     const approved = applyRules(projected, facts, rules);
     approved.sections = approved.sections.map(section => ({ ...section, interpolate: false }));
     const sessionId = context.agent?.session.id;
-    if (sessionId) {
-      const text = approved.sections.map(section => section.text).filter(Boolean).join('\n\n');
-      ctx.emit('prompt-rules/agy-approved', sessionId, text);
-    }
+    if (sessionId) approveAgy(sessionId, approved.sections);
     return approved;
   });
 }

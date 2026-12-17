@@ -70,7 +70,7 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 ### agy-gateway
 
-provider 为 `agy-gateway` 时，保留网关模板、侧边对话策略与撤销通知，以及 `tools:sdk`（由网关仓库的已审阅 binding 单元重新渲染），去掉其余上游段和全部 context，再应用上面的通用规则，所以本仓库规则加入的段 agy 也能收到。只支持 TypeScript PTC，其他模式直接报错。最终文本通过 `prompt-rules/agy-approved` 事件交给网关插件，网关在发请求前逐字比对；后来的插件再改提示词会被拒绝。模板和单元默认从相邻的 `plugins/agy-gateway/prompt/` 读取，可用 `config.agyPromptDir`（绝对路径）指定。
+provider 为 `agy-gateway` 时，保留网关模板、侧边对话策略与撤销通知，以及 `tools:sdk`（由网关仓库的已审阅 binding 单元重新渲染），去掉其余上游段和全部 context，再应用上面的通用规则，所以本仓库规则加入的段 agy 也能收到。只支持 TypeScript PTC，其他模式直接报错。`prompt-rules` 在 `llm/stream` 校验主请求：组装段和请求文本块都按 pi-ai 的方式逐块去除首尾空白、忽略空块、用空行连接。缺少会话批准、提示词被覆盖或追加指令时拒绝发送。校验通过后在 `llm-pi-ai/request-headers` 写入正文的 `X-Agy-Tool-Prompt-Sha256`，辅助请求不参与。模板和单元默认从相邻的 `plugins/agy-gateway/prompt/` 读取，可用 `config.agyPromptDir`（绝对路径）指定。
 
 ### 机器自定义规则
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -95,12 +96,10 @@ test('slot application preserves order and reloads referenced prose on each asse
 });
 
 function mount(config, { services = {}, schemas = [] } = {}) {
-  const registered = [], warnings = [], approved = [];
-  let hook;
+  const registered = [], warnings = [], hooks = {};
   const anchors = { TEAM_POLICY: 600, TOOLS_SDK: 5000, DEPLOYMENT_PERSONA_SUFFIX: 10200 };
   apply({
-    effect: fn => fn(), on: (_event, fn) => { hook = fn; }, get: key => services[key],
-    emit: (event, ...args) => approved.push([event, ...args]),
+    effect: fn => fn(), on: (event, fn) => { hooks[event] = fn; }, get: key => services[key],
     systemPrompt: {
       getSectionOrder: anchor => anchors[anchor],
       section: ({ order, name, text }) => registered.push([order, part(name, text)]),
@@ -109,8 +108,8 @@ function mount(config, { services = {}, schemas = [] } = {}) {
     logger: { warn: message => warnings.push(message), info() {} },
   }, config);
   return {
-    warnings, approved,
-    assemble: (entries, context = {}, contexts = []) => hook({}, context, async () => presentation(
+    warnings, hooks,
+    assemble: (entries, context = {}, contexts = []) => hooks['system-prompt/assemble']({}, context, async () => presentation(
       [...entries, ...registered].sort(([a], [b]) => a - b).map(([order, row]) => ({ ...row, order })), contexts,
     )),
   };
@@ -166,9 +165,36 @@ test('agy profile drops upstream/context text, uses reviewed renderer and preser
     && (!index || row.order > result.sections[index - 1].order)), 'Core sorting must preserve AGY and runtime rule order');
   assert.equal(result.sections.find(row => row.name === 'tools:sdk').text, 'reviewed SDK ← live SDK');
   assert.ok(result.sections.every(row => row.interpolate === false));
-  assert.deepEqual(policy.approved, [['prompt-rules/agy-approved', 'fixture-session', result.sections.map(row => row.text).filter(Boolean).join('\n\n')]]);
+  const blocks = result.sections.map(({ text }) => ({ type: 'text', text }));
+  const request = {
+    provider: context.modelSelection.provider, sessionId: context.agent.session.id,
+    messages: [{ role: 'system', content: [{ type: 'text', text: '  ' }, ...blocks] },
+      { role: 'tool', content: [{ type: 'text', text: 'output' }, { type: 'image', mimeType: 'image/png' }] }],
+  };
+  const stream = policy.hooks['llm/stream'];
+  const headers = req => policy.hooks['llm-pi-ai/request-headers'](req, {}, () => new Headers());
+  const wire = blocks.map(b => b.text.trim()).filter(Boolean).join('\n\n');
+  const header = 'X-Agy-Tool-Prompt-Sha256';
+  const sent = stream(request, async function* () {
+    assert.equal(headers(request).get(header), createHash('sha256').update(wire).digest('hex'));
+    yield request.messages[1].content;
+  });
+  assert.deepEqual(await Array.fromAsync(sent), [request.messages[1].content]);
+  for (const other of [{ purpose: 'session-title' }, { provider: 'other' }]) {
+    const req = { ...request, ...other, messages: [] };
+    assert.equal(stream(req, () => headers(req)).get(header), null);
+  }
+  const reject = (patch, error) => assert.rejects(stream({ ...request, ...patch },
+    () => assert.fail('unexpected transport')).next(), error);
+  for (const content of [[...blocks, { type: 'text', text: 'extra' }], [{ type: 'text', text: 'replacement' }]]) {
+    await reject({ messages: [{ role: 'system', content }] }, /later prompt writer/);
+  }
+  await reject({ system: 'override' }, /complete preset/);
+  await reject({ messages: [...request.messages, { role: 'developer', content: blocks }] }, /later prompt writer/);
+  await reject({ sessionId: 'other-session' }, /missing prompt-rules approval/);
+  policy.hooks['session/disposed'](context.agent.session);
+  await reject({}, /missing prompt-rules approval/);
   await assert.rejects(() => policy.assemble(sections.filter(([, row]) => row.name !== 'tools:sdk'), context), /only TypeScript PTC/);
-  assert.equal(policy.approved.length, 1);
   const runtime = runtimeText(result.sections);
   assert.match(runtime, /closing message is omitted.*Never tell a subagent/);
   assert.match(runtime, /Don't call `wait_agent` or repeat `list_agents`/);
