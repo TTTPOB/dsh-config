@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 import assert from 'node:assert/strict';
 import YAML from 'yaml';
 import nunjucks from 'nunjucks';
+import { release } from '../plugins/release-updater.mjs';
 import { validatePresetRows, applyPresetRowOverrides } from './preset-rows.mjs';
 import { planLocalPlugins, resolveLocalPlugins } from './local-plugins.mjs';
 
@@ -401,6 +402,7 @@ export function readDependencyCatalog() {
     assert.equal(typeof item.package, 'string', 'Missing package name');
     if (item.hotUpdate !== undefined) {
       assert.equal(typeof item.hotUpdate, 'boolean', 'Invalid hotUpdate flag');
+      if (item.hotUpdate && item.url) assert.equal(release(item.url)?.version, item.version, `Invalid hot Release asset for ${item.package}`);
       if (item.hotUpdate) assert.ok(item.scope === 'profile' && item.policy === 'release' && !item.patchOnly
         && item.profiles?.length === 1 && item.profiles[0] === 'web', 'Hot updates require a Web-only Release bundle');
     }

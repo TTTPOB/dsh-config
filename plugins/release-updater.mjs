@@ -18,7 +18,7 @@ function loadSemver() {
 }
 
 let semver;
-function release(url) {
+export function release(url) {
   if (typeof url !== 'string') return;
   const match = /^https:\/\/github\.com\/([\w-]+\/[\w.-]+)\/releases\/download\/v(\d[\w.-]*)\/([\w.-]+)-\2\.tgz$/.exec(url);
   if (!match) return;

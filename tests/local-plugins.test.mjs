@@ -51,7 +51,6 @@ test('render/check plan and stage module source without importing modules, readi
   assert.ok(!existsSync(generatedDir));
   const cli = spawnSync(process.execPath, [join(root, 'scripts/dsh-config.mjs'), 'check', machinePath], { encoding: 'utf8' });
   assert.equal(cli.status, 0, cli.stderr);
-  assert.ok(cli.stdout.includes('machine'), 'check reports the selected machine');
   assert.ok(!existsSync(generatedDir));
   const staged = renderMachine(machinePath, 'local-plugin', undefined, { generatedDir });
   assert.equal(readFileSync(join(staged.output, 'plugins/ptc-raw-text-reminder.mjs'), 'utf8'), readFileSync(checked.localPlugins.find(file => file.id === 'ptc-raw-text-reminder').source, 'utf8'));

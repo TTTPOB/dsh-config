@@ -24,7 +24,7 @@ try {
   } else if (command === 'update') {
     const report = selectReport(await updateMachine(path, label, apply, { offline, hot, verbose }), verbose);
     console.log(json ? JSON.stringify(report, null, 2) : formatUpdate(report, verbose));
-    if (report.blocked) process.exitCode = 2;
+    if (report.blocked || report.cold) process.exitCode = 2;
   } else if (command === 'rollback') {
     console.log(JSON.stringify(await rollbackMachine(path, backup), null, 2));
   } else if (command === 'test') {

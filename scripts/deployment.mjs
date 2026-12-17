@@ -303,7 +303,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   const { cold, bundles } = planHotUpdate(preview, catalog, deployment, targets);
   if (dependencies.hot) {
     preview.hot = true;
-    if (cold) preview.blocked++;
+    if (cold) preview.cold = true;
   }
   if (!apply) return preview;
   if (dependencies.hot && cold) throw new Error('Cold installation changes pending; --hot made no changes');

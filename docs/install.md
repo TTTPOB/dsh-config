@@ -209,7 +209,7 @@ node scripts/dsh-config.mjs update --machine workstation --hot
 node scripts/dsh-config.mjs update --machine workstation --hot --apply
 ```
 
-**首次准备需要一次正常的冷安装与 Host 切换**，按下节执行，不要在运行中的 Host 上直接应用安装变更。只对已选入热更新试点的 Web profile，配置仓库将该 profile 的 pnpm 工作区设为 `nodeLinker: hoisted`、`autoInstallPeers: false` 并部署本地 `release-updater`。布局影响整个 Web profile，不改全局安装。默认 isolated 布局下，pnpm 换版后 Host 可能仍在发送旧版客户端脚本，即使包管理器和 doctor 均已读到新版本。预览出现布局迁移、CLI 升级、其他安装变化或资产阻塞时，`--hot` 整批停止，不写配置、不自动降级到直接安装。只改配置或本地插件时沿用原有配置部署流程。
+**首次准备需要一次正常的冷安装与 Host 切换**，按下节执行，不要在运行中的 Host 上直接应用安装变更。只对已选入热更新试点的 Web profile，配置仓库将该 profile 的 pnpm 工作区设为 `nodeLinker: hoisted`、`autoInstallPeers: false` 并部署本地 `release-updater`。布局影响整个 Web profile，不改全局安装。这两项是上游新建 profile 的默认值，已有配置不会自动补齐；原部署命令使用 `--ignore-workspace`，因此安装时也需要显式传入布局。pnpm 默认的 isolated 布局下，pnpm 换版后 Host 可能仍在发送旧版客户端脚本，即使包管理器和 doctor 均已读到新版本。预览出现布局迁移、CLI 升级、其他安装变化或资产阻塞时，`--hot` 整批停止，不写配置、不自动降级到直接安装。只改配置或本地插件时沿用原有配置部署流程。
 
 `hotUpdate: true` 仅限 `profiles: [web]`、`policy: release` 且不为 `patchOnly` 的包，当前试点是 Mobile Workbench。该标志不启用未选择的包。仅当已安装、已启用、可移除且插件行正在运行时才允许更新；新旧来源须是同一 GitHub 仓库、同资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
 

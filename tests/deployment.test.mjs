@@ -108,7 +108,8 @@ test('hot preview refuses a layout migration; cold apply preserves workspace set
   writeJson(workspace, { minimumReleaseAge: 42 });
   const before = read(workspace);
   const plan = await updateMachine(machinePath, 'preview', false, options);
-  assert.ok(plan.layoutMigration && plan.blocked);
+  assert.ok(plan.layoutMigration && plan.cold);
+  assert.equal(plan.blocked, 0);
   await assert.rejects(updateMachine(machinePath, 'cold', true, options), /Cold installation/);
   assert.equal(read(workspace), before);
   const calls = [];

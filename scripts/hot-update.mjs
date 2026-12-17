@@ -46,6 +46,9 @@ export async function applyHotBundles(bundles, deployment, before, catalog, rpc 
       if (grant.application !== 'applied') throw new Error(`${name}: exact compatibility grant failed`);
     }
     const { step, result, restore } = await rpc('updateBundle', { name, version, options: { spec: target } });
+    if (step === 'check' && result.error?.code === 'invalid-spec') {
+      throw new Error(`${name}: Release update not accepted; check the release-updater plugin, HMR and source version`);
+    }
     const status = restore ? (restore.application === 'applied' && await activeBundle(rpc, name, currentSources[0].source, from)
       ? 'restored' : 'restore-failed') : result.application;
     if (status !== 'applied' || step !== 'install') {

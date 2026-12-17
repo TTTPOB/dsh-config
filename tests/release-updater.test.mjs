@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { apply, releaseTarget } from '../plugins/release-updater.mjs';
 
 const pkg = '@example/demo';
@@ -9,7 +12,7 @@ const asset = v => `https://github.com/org/demo/releases/download/v${v}/example-
 const source = asset(from);
 const spec = asset(to);
 
-function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, clientModules } = {}) {
+function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, clientModules, dir = '/profile' } = {}) {
   const calls = [];
   const progress = [];
   const current = {
@@ -41,7 +44,7 @@ function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, c
   let dispose;
   apply({
     pluginManager: manager,
-    get: key => ({ hmr, clientModules, profileContext: { dir: '/profile' } })[key],
+    get: key => ({ hmr, clientModules, profileContext: { dir } })[key],
     effect: register => { dispose = register(); },
     emit: (event, data) => progress.push([event, data]),
   }, { packages });
@@ -130,6 +133,20 @@ test('removes a failed activation and reports a failed recovery alongside the or
   assert.equal(answer.result, result);
   assert.equal(answer.restore.error.diagnostic, 'offline');
   assert.deepEqual(calls.map(([op, target]) => [op, target]), [['remove', pkg], ['install', spec], ['remove', pkg], ['install', source]]);
+});
+
+test('a served artifact matching the new package is live; a stale baseline at the same path is not', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'release-client-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = join(dir, 'node_modules', pkg);
+  mkdirSync(root, { recursive: true });
+  const path = join(root, 'client.js');
+  writeFileSync(path, 'first');
+  const baseline = { ...statSync(path), path };
+  const update = () => fixture({ dir, clientModules: { artifactBaseline: () => baseline } }).manager.updateBundle(pkg, to, { spec });
+  assert.equal((await update()).result.application, 'applied');
+  writeFileSync(path, 'second');
+  assert.equal((await update()).result.application, 'restart-required');
 });
 
 test('a stale client artifact cannot turn an installed package into a live success', async () => {
