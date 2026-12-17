@@ -6,7 +6,7 @@ import { deploymentTargets, doctor, isolatedTest, updateMachine, rollbackMachine
 import { formatDoctor, formatUpdate, selectReport, summarizeAgentsMd, validationMessage } from './report.mjs';
 
 try {
-  const { command, machineArgument, apply, offline, json, verbose, tarballs, backup } = parseCommandArguments(process.argv.slice(2));
+  const { command, machineArgument, apply, offline, hot, json, verbose, tarballs, backup } = parseCommandArguments(process.argv.slice(2));
   const { path, label } = resolveMachineArgument(machineArgument);
   if (!existsSync(path)) throw new Error('Machine configuration not found; provide --machine with an existing private machine name or a machine YAML path');
   const snapshotDir = join(dirname(path), 'snapshot');
@@ -22,7 +22,7 @@ try {
     console.log(`✓ ${label} 配置检查通过`);
     if (pending.length) console.log(`待发布来源：${[...new Set(pending.map(row => row.name))].join(', ')}`);
   } else if (command === 'update') {
-    const report = selectReport(await updateMachine(path, label, apply, { offline, verbose }), verbose);
+    const report = selectReport(await updateMachine(path, label, apply, { offline, hot, verbose }), verbose);
     console.log(json ? JSON.stringify(report, null, 2) : formatUpdate(report, verbose));
     if (report.blocked) process.exitCode = 2;
   } else if (command === 'rollback') {

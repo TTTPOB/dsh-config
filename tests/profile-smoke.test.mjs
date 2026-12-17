@@ -367,7 +367,8 @@ test('preparation stages credential-free full preset input and an executable tar
   const live = structuredClone(machine);
   const global = join(directory, 'pnpm-workspace.yaml');
   const hostManifest = join(directory, 'package.json');
-  const profile = join(directory, 'web.package.json');
+  const profile = join(directory, 'web', 'package.json');
+  mkdirSync(join(directory, 'web'));
   writeFileSync(global, JSON.stringify(machine.installation.globalWorkspace));
   writeFileSync(hostManifest, JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.0.1' }));
   writeFileSync(profile, JSON.stringify(machine.installation.webPackage));

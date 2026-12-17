@@ -83,6 +83,88 @@ test('live and offline previews select ACP from machine features without touchin
 
 const healthy = async () => ({ issues: [], blocked: 0 });
 
+function hotFixture(t) {
+  const { machine, machinePath } = fixture(t);
+  const web = machine.deployment.profiles.web.packagePath;
+  const name = 'managed-plugin';
+  const from = '1.0.0';
+  const version = '2.0.0';
+  const source = url.replaceAll(version, from);
+  const manifest = { private: true, dependencies: { [name]: source }, dsh: { profile: { bundles: ['base', name] } } };
+  writeJson(web, manifest);
+  const catalog = { packages: [{ package: name, scope: 'profile', profiles: ['web'], policy: 'release', version, url, hotUpdate: true }] };
+  const options = { catalog, hot: true, runStep: () => assert.fail('hot update ran an installer') };
+  const workspace = join(dirname(web), 'pnpm-workspace.yaml');
+  function prepared() {
+    writeJson(workspace, { nodeLinker: 'hoisted', autoInstallPeers: false });
+    mkdirSync(join(dirname(web), 'node_modules'));
+    writeJson(join(dirname(web), 'node_modules/.modules.yaml'), { nodeLinker: 'hoisted' });
+  }
+  return { machinePath, name, from, version, source, manifest, web, options, workspace, prepared };
+}
+
+test('hot preview refuses a layout migration; cold apply preserves workspace settings and installs the hook', async t => {
+  const { machinePath, options, workspace, name } = hotFixture(t);
+  writeJson(workspace, { minimumReleaseAge: 42 });
+  const before = read(workspace);
+  const plan = await updateMachine(machinePath, 'preview', false, options);
+  assert.ok(plan.layoutMigration && plan.blocked);
+  await assert.rejects(updateMachine(machinePath, 'cold', true, options), /Cold installation/);
+  assert.equal(read(workspace), before);
+  const calls = [];
+  await updateMachine(machinePath, 'cold', true, { ...options, hot: false, doctor: healthy, runStep: argv => calls.push(argv) });
+  assert.equal(readYaml(workspace).minimumReleaseAge, 42);
+  assert.ok(calls.some(argv => argv.includes('--config.node-linker=' + readYaml(workspace).nodeLinker)));
+  const home = readYaml(machinePath).deployment.home;
+  const hook = validatePatch(read(join(home, 'cordis.patch.yml'))).find(row => row.entry.config?.packages?.includes(name));
+  assert.ok(existsSync(hook.entry.name));
+});
+
+test('hot apply calls the running manager, confirms activation and reruns doctor without rewriting its manifest', async t => {
+  const { machinePath, options, web, name, from, version, source, prepared } = hotFixture(t);
+  prepared();
+  const original = read(web);
+  const cli = parseCommandArguments(['update', machinePath, '--hot', '--apply']);
+  assert.ok(cli.hot && cli.apply);
+  assert.throws(() => parseCommandArguments(['update', machinePath, '--hot', '--offline']));
+  let updated = false, checks = 0;
+  const calls = [];
+  options.doctor = async () => {
+    checks++;
+    const issues = updated ? [] : [{ profile: 'web', name, status: 'installed-version-mismatch' }];
+    return { checks: [{ profile: 'web', name, installedVersion: updated ? version : from }], issues, blocked: issues.length };
+  };
+  options.rpc = async (method, args) => {
+    calls.push(method);
+    if (method === 'listBundles') return [{ name, version: updated ? version : from, source: updated ? url : source,
+      enabled: true, removable: true, rows: [{ entryId: 'live' }] }];
+    if (method === 'listPlugins') return [{ entryId: 'live', fiberPhase: 'active' }];
+    assert.deepEqual(args, { name, version, options: { spec: url } });
+    updated = true;
+    return { step: 'install', result: { application: 'applied' } };
+  };
+  const plan = await updateMachine(machinePath, 'preview', false, options);
+  assert.equal(plan.blocked, 0);
+  assert.equal(calls.length, 0);
+  const result = await updateMachine(machinePath, 'live', true, options);
+  assert.equal(checks, 2);
+  assert.equal(result.restartRequired, false);
+  assert.equal(result.updates[0].version, version);
+  assert.deepEqual(calls, ['listBundles', 'listPlugins', 'updateBundle', 'listBundles', 'listPlugins']);
+  assert.equal(read(web), original);
+});
+
+test('hot mode never replaces a disabled bundle or ignores unrelated runtime changes', async t => {
+  const { machinePath, options, web, manifest, name, prepared } = hotFixture(t);
+  prepared();
+  options.catalog.runtimeVersion = '9.0.0';
+  await assert.rejects(updateMachine(machinePath, 'runtime', true, options), /Cold installation/);
+  delete options.catalog.runtimeVersion;
+  manifest.dsh.profile.bundles = manifest.dsh.profile.bundles.filter(item => item !== name);
+  writeJson(web, manifest);
+  await assert.rejects(updateMachine(machinePath, 'disabled', true, options), /Cold installation/);
+});
+
 test('local modules appear in both previews, apply without installation, and rollback restores or removes source', async t => {
   const { directory, home, machine, machinePath } = fixture(t);
   const options = { catalog, doctor: healthy, runStep: () => {} };

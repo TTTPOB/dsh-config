@@ -332,7 +332,7 @@ export function planAgentsMd(home, contents) {
   return { path: join(home, 'AGENTS.md'), source: join(root, 'templates', agentsMdTemplate), kind: 'configuration', contents };
 }
 
-export function renderMachine(machinePath, label, catalog, { stage = true, generatedDir, deploymentHome } = {}) {
+export function renderMachine(machinePath, label, catalog = readDependencyCatalog(), { stage = true, generatedDir, deploymentHome } = {}) {
   assert.match(label, /^[a-zA-Z0-9_-]+$/, 'Invalid output label');
   const machine = validateMachine(readYaml(machinePath));
   const targets = resolveDependencyTargets(join(dirname(machinePath), 'snapshot'), machine.installation, catalog, machine.features, machine.quota);
@@ -354,6 +354,10 @@ export function renderMachine(machinePath, label, catalog, { stage = true, gener
     globalWorkspace: JSON.stringify(machine.installation.globalWorkspace, null, 2) + '\n',
     webPackage: JSON.stringify(machine.installation.webPackage, null, 2) + '\n',
   };
+  const hotPackages = catalog.packages.filter(item => item.hotUpdate).map(item => item.package);
+  if (hotPackages.length) shared.localPlugins.push({
+    id: 'release-updater', module: 'release-updater.mjs', config: { packages: hotPackages },
+  });
   const localPlugins = planLocalPlugins(resolveLocalPlugins(shared.localPlugins, machine, { home: deploymentHome }));
   if (localPlugins.length) {
     // Local modules live outside the profile directory, which HMR's recomposition does not compare; watch their
@@ -395,6 +399,11 @@ export function readDependencyCatalog() {
     assert.ok(['release', 'registry'].includes(item.policy), 'Invalid dependency policy');
     assert.match(item.version, exactVersion, 'Dependency version must be exact');
     assert.equal(typeof item.package, 'string', 'Missing package name');
+    if (item.hotUpdate !== undefined) {
+      assert.equal(typeof item.hotUpdate, 'boolean', 'Invalid hotUpdate flag');
+      if (item.hotUpdate) assert.ok(item.scope === 'profile' && item.policy === 'release' && !item.patchOnly
+        && item.profiles?.length === 1 && item.profiles[0] === 'web', 'Hot updates require a Web-only Release bundle');
+    }
     if (item.cliDependencyFor !== undefined) {
       assert.equal(item.scope, 'global-override', 'CLI dependencies require a global override');
       assert.match(item.cliDependencyFor, exactVersion, 'CLI dependency runtime version must be exact');
@@ -553,7 +562,7 @@ export function resolvesFromProfile(target, entries, profile) {
 export function parseCommandArguments(args) {
   args = [...args];
   const command = args.shift();
-  const usage = 'Usage: dsh-config <render|check|doctor|test|update|rollback> --machine <name> [--apply|--offline] [--json] [--verbose] [--tarball package=/absolute/file.tgz] [--backup /absolute/backup-dir]';
+  const usage = 'Usage: dsh-config <render|check|doctor|test|update|rollback> --machine <name> [--apply|--offline] [--hot] [--json] [--verbose] [--tarball package=/absolute/file.tgz] [--backup /absolute/backup-dir]';
   const fail = reason => { throw new Error(`${reason}\n${usage}`); };
   if (!command) fail('Missing command');
   if (!['render', 'check', 'doctor', 'test', 'update', 'rollback'].includes(command)) fail(`Unknown command: ${command}`);
@@ -570,6 +579,7 @@ export function parseCommandArguments(args) {
     const flag = args.shift();
     if (flag === '--apply' && command === 'update') options.apply = true;
     else if (flag === '--offline' && command === 'update') options.offline = true;
+    else if (flag === '--hot' && command === 'update') options.hot = true;
     else if (flag === '--json' && ['doctor', 'update'].includes(command)) options.json = true;
     else if (flag === '--verbose' && ['doctor', 'update'].includes(command)) options.verbose = true;
     else if (flag === '--tarball' && command === 'test') {
@@ -587,6 +597,7 @@ export function parseCommandArguments(args) {
     }
   }
   if (options.apply && options.offline) fail('--offline cannot be combined with --apply');
+  if (options.hot && options.offline) fail('--hot requires a live machine');
   if (command === 'rollback' && !isAbsolute(options.backup ?? '')) fail('rollback requires an absolute --backup path');
   if (machineArgument.includes('..') && !isAbsolute(machineArgument)) fail('Relative machine path cannot contain ".."');
   return { command, machineArgument, ...options };

@@ -97,7 +97,10 @@ export function formatUpdate(report, verbose = false) {
   const files = report.files ?? [];
   if (report.noOp && !verbose) return '✓ 无需更新';
   const heading = report.apply ? (report.noOp ? '✓ 无需更新' : report.restartRequired ? '✓ 安装完成' : '✓ 更新完成') : '更新预览';
-  const lines = [`${heading} · ${report.input}`];
+  const lines = [`${heading} · ${report.input}${report.hot ? ' · 热更新' : ''}`];
+  if (report.layoutMigration) lines.push('Web profile：切换到 hoisted 安装布局（需要一次冷安装）');
+  if (report.hot && report.blocked) lines.push('! 存在阻塞或需要冷安装的变化，--hot 不执行任何写入。');
+  for (const update of report.updates ?? []) lines.push(`✓ ${update.name} ${update.from} → ${update.version} · 已激活`);
   if (!report.apply || verbose || changed.length || blocked.length) {
     lines.push(`依赖：${changed.length} 项声明变化，${unchanged} 项不变，${unmanaged} 项非受管保留，${blocked.length} 项阻塞`);
   }
@@ -108,7 +111,8 @@ export function formatUpdate(report, verbose = false) {
   for (const row of blocked) lines.push(`! [${scopeOf(row)}] ${row.name}: ${row.status} — ${row.reason ?? '缺少精确发布资产'}`);
   for (const row of changed) {
     const removal = row.status === 'retired-override' ? '(移除旧 override)' : row.status === 'retired-dependency' ? '(移除旧 profile 依赖)' : undefined;
-    lines.push(`~ [${scopeOf(row)}] ${row.name} → ${removal ?? row.version}`);
+    const action = !report.apply && row.action ? (row.action === 'hot-bundle' ? ' · 可热更新' : ' · 冷安装') : '';
+    lines.push(`~ [${scopeOf(row)}] ${row.name} → ${removal ?? row.version}${action}`);
     const groupedOld = new Map();
     for (const old of row.currentSources ?? []) {
       const key = old.source ?? null;

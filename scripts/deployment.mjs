@@ -10,6 +10,7 @@ import { summarizeFiles, summarizeAgentsMd, formatDoctor, validationMessage } fr
 import { root, readYaml, readDependencyCatalog, resolveDependencyTargets, renderMachine, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, planAgentsMd } from './lib.mjs';
 import { resolveManagedHome } from './local-plugins.mjs';
 import { withCandidates } from './candidate-assets.mjs';
+import { planHotUpdate, applyHotBundles } from './hot-update.mjs';
 
 import { normalizeDeployment } from './deployment-paths.mjs';
 export { normalizeDeployment } from './deployment-paths.mjs';
@@ -199,7 +200,13 @@ export async function grantVerifiedCompatibility(machine, targets, report, catal
 // Without globalArguments only the profiles are installed; the global DSH project is left as is.
 async function installDeclared(deployment, globalArguments, execute) {
   if (globalArguments) await execute(globalArguments, dirname(deployment.globalWorkspacePath), { ...process.env, PATH: deployment.globalBinDir + delimiter + process.env.PATH });
-  for (const profile of Object.values(deployment.profiles)) await execute(['pnpm', 'install', '--no-frozen-lockfile', '--ignore-workspace', '--config.auto-install-peers=false', '--config.enable-global-virtual-store=false'], dirname(profile.packagePath));
+  for (const profile of Object.values(deployment.profiles)) {
+    const dir = dirname(profile.packagePath);
+    const workspace = join(dir, 'pnpm-workspace.yaml');
+    const hoisted = existsSync(workspace) && readYaml(workspace)?.nodeLinker === 'hoisted';
+    await execute(['pnpm', 'install', '--no-frozen-lockfile', '--ignore-workspace', '--config.auto-install-peers=false',
+      '--config.enable-global-virtual-store=false', ...(hoisted ? ['--config.node-linker=hoisted'] : [])], dir);
+  }
 }
 
 /**
@@ -263,6 +270,18 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
       return [deployment.profiles[name].packagePath, JSON.stringify(manifest, null, 2) + '\n'];
     }),
   ];
+  // In an isolated pnpm layout Node may keep serving the previous package after a successful reinstall.
+  const webDir = dirname(deployment.profiles.web.packagePath);
+  const selected = targets.profiles.web.dsh?.profile?.bundles ?? [];
+  if (catalog.packages.some(item => item.hotUpdate && selected.includes(item.package))) {
+    const path = join(webDir, 'pnpm-workspace.yaml');
+    const workspace = YAML.parseDocument(existsSync(path) ? readFileSync(path, 'utf8') : '{}');
+    workspace.set('nodeLinker', 'hoisted');
+    workspace.set('autoInstallPeers', false);
+    manifests.push([path, workspace.toString()]);
+    const modules = join(webDir, 'node_modules/.modules.yaml');
+    if (!existsSync(modules) || readYaml(modules).nodeLinker !== 'hoisted') preview.layoutMigration = true;
+  }
   // A rendered patch owns its rows; anything else already in the live file is kept,
   // so hand-edited and UI-owned rows survive an apply. retire ids are removed instead.
   const patches = [
@@ -281,7 +300,13 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
     ...summarizeFiles(manifests, patches.map(patch => [patch.path, patch.text, { preserved: patch.preserved, retired: patch.retired }]), localPlugins),
     summarizeAgentsMd(agentsMd, { withDiff: !apply }),
   ];
+  const { cold, bundles } = planHotUpdate(preview, catalog, deployment, targets);
+  if (dependencies.hot) {
+    preview.hot = true;
+    if (cold) preview.blocked++;
+  }
   if (!apply) return preview;
+  if (dependencies.hot && cold) throw new Error('Cold installation changes pending; --hot made no changes');
   const inspect = dependencies.doctor ?? doctor;
   console.error('[apply] pre-install doctor started');
   const before = await inspect(machine, targets);
@@ -292,7 +317,12 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   // A profile package resolves from its profile; every other issue concerns the global DSH project.
   const fromProfile = issue => targets.entries.some(row => row.scope === 'profile' && row.profile === issue.profile && row.name === issue.name);
   const needsGlobalInstall = preview.runtime?.changed || changedManifests.includes(deployment.globalWorkspacePath) || installIssues.some(issue => !fromProfile(issue));
-  const needsInstall = needsGlobalInstall || changedManifests.length > 0 || installIssues.length > 0;
+  const needsInstall = needsGlobalInstall || changedManifests.length > 0 || installIssues.length > 0 || !!preview.layoutMigration;
+  if (dependencies.hot) {
+    const unexpected = before.issues.filter(issue => !(issue.profile === 'web' && bundles.some(row => row.name === issue.name)
+      && ['declared-source-mismatch', 'installed-version-mismatch'].includes(issue.status)));
+    if (unexpected.length) throw new Error(`--hot preflight failed: ${formatDoctor(before)}`);
+  }
   let granted = [];
   if (!needsInstall && !configChanged && !before.blocked) return { ...preview, apply: true, noOp: true, granted, restartRequired: false };
   const installArguments = needsGlobalInstall ? globalInstallArguments(deployment, catalog.runtimeVersion) : undefined;
@@ -313,7 +343,10 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   let globalPending = Boolean(installArguments);
   try {
     let report = before;
-    if (needsInstall) {
+    if (dependencies.hot && bundles.length) {
+      preview.updates = await applyHotBundles(bundles, deployment, before, catalog, dependencies.rpc);
+      report = await inspect(machine, targets);
+    } else if (!dependencies.hot && needsInstall) {
       for (const [path, contents] of manifests) if (changedManifests.includes(path)) writeFileSync(path, contents, { mode: 0o600 });
       await installDeclared(deployment, installArguments, async (argv, cwd, env) => {
         await execute(argv, cwd, env);
@@ -323,7 +356,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
       report = await inspect(machine, targets);
       console.error(`[apply] post-install doctor finished: blocked=${report.blocked}`);
     }
-    if (report.blocked) {
+    if (report.blocked && !dependencies.hot) {
       granted = await grantVerifiedCompatibility(machine, targets, report, catalog, dependencies.grantExemption);
       if (granted.length) {
         console.error(`[apply] granted ${granted.length} verified exact pairs; fresh doctor started`);
@@ -335,6 +368,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
       writeFileSync(join(backup, 'doctor.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
       throw new Error(`Post-install doctor blocked configuration application:\n${formatDoctor(report, dependencies.verbose)}\nFull report: ${join(backup, 'doctor.json')}`);
     }
+    if (!configChanged) return { ...preview, apply: true, backup, granted, restartRequired: !dependencies.hot && needsInstall };
     // Publish source files before the patch that references them.
     for (const { path, contents } of localPlugins) {
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -346,7 +380,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
     if (globalPending) copyFileSync(join(backup, String(backupFiles.indexOf(deployment.globalWorkspacePath))), deployment.globalWorkspacePath);
     throw new Error(`${validationMessage(error)}; backup retained: ${backup}`);
   }
-  return { ...preview, apply: true, backup, granted, restartRequired: needsInstall };
+  return { ...preview, apply: true, backup, granted, restartRequired: !dependencies.hot && needsInstall };
 }
 
 export function isolatedTest(machinePath, label, tarballs = [], execute, { generatedDir = tmpdir() } = {}) {
