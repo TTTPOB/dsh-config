@@ -3,6 +3,12 @@ import { existsSync, readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
 import { readYaml, parseYaml, validatePatch } from './lib.mjs';
 
+// Node appends a diff of private values to custom assertion messages.
+export function validationMessage(error) {
+  if (error?.code !== 'ERR_ASSERTION') return error.message;
+  return error.generatedMessage === false ? error.message.split('\n', 1)[0] : '配置校验失败';
+}
+
 // Report row identities, never configuration values that may contain credentials.
 export function summarizeFiles(manifests, patches, localPlugins = []) {
   return [
@@ -89,9 +95,16 @@ export function formatUpdate(report, verbose = false) {
   const unchanged = report.summary.unchanged;
   const unmanaged = report.summary.unmanaged;
   const files = report.files ?? [];
-  const heading = report.apply ? (report.noOp ? '无需更新' : '更新已完成') : '更新预览（未执行）';
-  const lines = [`${heading} · ${report.input}`, `依赖：${changed.length} 项声明变化，${unchanged} 项不变，${unmanaged} 项非受管保留，${blocked.length} 项阻塞`];
-  if (report.runtime) lines.push(`CLI runtime: ${report.runtime.installedVersion ?? '(离线未检查)'} → ${report.runtime.targetVersion}${report.runtime.changed === false ? '（不变）' : ''}`);
+  if (report.noOp && !verbose) return '✓ 无需更新';
+  const heading = report.apply ? (report.noOp ? '✓ 无需更新' : report.restartRequired ? '✓ 安装完成' : '✓ 更新完成') : '更新预览';
+  const lines = [`${heading} · ${report.input}`];
+  if (!report.apply || verbose || changed.length || blocked.length) {
+    lines.push(`依赖：${changed.length} 项声明变化，${unchanged} 项不变，${unmanaged} 项非受管保留，${blocked.length} 项阻塞`);
+  }
+  if (report.runtime && (verbose || report.runtime.changed || !report.apply)) {
+    const { installedVersion, targetVersion, changed } = report.runtime;
+    lines.push(`CLI runtime: ${installedVersion && changed !== false ? installedVersion + ' → ' : ''}${targetVersion}`);
+  }
   for (const row of blocked) lines.push(`! [${scopeOf(row)}] ${row.name}: ${row.status} — ${row.reason ?? '缺少精确发布资产'}`);
   for (const row of changed) {
     const removal = row.status === 'retired-override' ? '(移除旧 override)' : row.status === 'retired-dependency' ? '(移除旧 profile 依赖)' : undefined;
@@ -125,26 +138,24 @@ export function formatUpdate(report, verbose = false) {
       lines.push(file.orderChanged ? '  行顺序变化' : '  仅文本格式变化');
     }
     if (file.diff) lines.push(file.diff.replace(/\n$/, ''));
-    if (file.preserved?.length) lines.push('  保留行（模板不产生，原样留在文件中）: ' + file.preserved.join(', '));
+    if (file.preserved?.length) lines.push('  保留行: ' + file.preserved.join(', '));
     if (file.retired?.length) lines.push('  移除锚点生效: ' + file.retired.join(', '));
   }
   for (const file of files.filter(row => row.planned)) {
     lines.push('计划' + (file.kind === 'configuration' ? '配置' : '本地插件') + ': ' + file.source + ' → ' + file.path);
   }
-  if (report.input === 'offline') lines.push('离线预览：仅对比声明／快照，未检查本机。');
-  if (report.declarationDrift?.length) {
-    lines.push('machine.yaml 与实际安装不符（不影响本次安装）');
+  if (verbose && report.declarationDrift?.length) {
+    lines.push('安装声明差异');
     const descriptions = {
       'stale-declaration': 'installation 中的过时声明，实际未安装，可删除',
       'declaration-value-mismatch': '声明与实际取值不同，以实际安装为准',
       'undeclared-installation': '实际已安装，installation 中未声明',
     };
     for (const row of report.declarationDrift) lines.push(`  [${scopeOf(row)}] ${row.name}: ${descriptions[row.status]}`);
-    lines.push('可据此更新 machine.yaml。');
   }
-  if (report.granted?.length) lines.push(`已授权 ${report.granted.length} 个清单验证的精确兼容组合。`);
+  if (report.granted?.length) lines.push(`兼容授权 ${report.granted.length} 项`);
   if (report.backup) lines.push(`备份: ${report.backup}`);
-  if (report.apply) lines.push(report.noOp ? '未执行安装或写入；未检查 Host 激活状态。' : '已安装，未确认激活；未启停 Host。');
+  if (report.restartRequired) lines.push('需要重启 Host。');
   if (verbose) {
     for (const row of report.entries.filter(row => !row.changed && !row.status.startsWith('blocked'))) lines.push(`= [${scopeOf(row)}] ${row.name}: ${row.target ?? row.status}`);
     for (const file of files.filter(row => row.changed === false)) lines.push(`= 文件不变: ${file.path}`);
@@ -153,11 +164,11 @@ export function formatUpdate(report, verbose = false) {
 }
 
 export function formatDoctor(report, verbose = false) {
-  const checkedNote = report.checked !== undefined
-    ? (report.blocked ? `（共检查 ${report.checked} 项）` : `（${report.checked} 项）`)
-    : '';
-  const summary = report.blocked ? `${report.blocked} 项问题${checkedNote}` : `检查通过${checkedNote}`;
-  const lines = [`Doctor：${summary} · runtime ${report.runtimeVersion}`];
+  const count = report.checked === undefined ? '' : `${report.checked} 项`;
+  const summary = report.blocked
+    ? `✗ ${report.blocked} 项问题${count ? `（检查 ${count}）` : ''}`
+    : `✓ ${count}检查通过`;
+  const lines = [`${summary} · runtime ${report.runtimeVersion}`];
   for (const issue of report.issues) {
     lines.push(`! [${scopeOf(issue)}] ${issue.name ?? 'profile'}: ${issue.status}`);
     if (issue.actual !== undefined || issue.expected !== undefined) lines.push(`  当前: ${formatDoctorActual(issue.actual, verbose)} → 目标: ${formatSource(issue.expected, verbose)}`);
@@ -178,6 +189,6 @@ export function formatDoctor(report, verbose = false) {
       if (check.entry) lines.push(`  入口: ${check.entry}`);
     }
   }
-  lines.push(report.next);
+  if (report.next) lines.push(report.next);
   return lines.join('\n');
 }

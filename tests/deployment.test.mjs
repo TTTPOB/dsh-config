@@ -7,8 +7,8 @@ import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, statSync, readdirS
 import { tmpdir } from 'node:os';
 import { join, basename, dirname, relative } from 'node:path';
 import { root, readYaml, resolveDependencyTargets, parseCommandArguments, planAgentsMd, validatePatch, renderMachine as render } from '../scripts/lib.mjs';
-import { deploymentTargets, updateMachine as update, rollbackMachine, isolatedTest, runStep, grantVerifiedCompatibility } from '../scripts/deployment.mjs';
-import { selectReport, formatUpdate, formatDoctor, summarizeAgentsMd } from '../scripts/report.mjs';
+import { deploymentTargets, updateMachine as update, rollbackMachine, isolatedTest, runStep, verifiedPairs, grantVerifiedCompatibility } from '../scripts/deployment.mjs';
+import { selectReport, formatUpdate, formatDoctor, summarizeAgentsMd, validationMessage } from '../scripts/report.mjs';
 
 const url = 'https://github.com/example/plugin/releases/download/v2.0.0/plugin-2.0.0.tgz';
 const catalog = { schemaVersion: 2, packages: [
@@ -110,6 +110,9 @@ test('local modules appear in both previews, apply without installation, and rol
     assert.ok(JSON.parse(read(join(applied.backup, 'files.json'))).includes(modulePath));
     const noOp = await updateMachine(machinePath, 'module-noop', true, options);
     assert.equal(noOp.noOp, true);
+    assert.equal(applied.restartRequired, false);
+    assert.doesNotMatch(formatUpdate(selectReport(applied)), /重启|激活/);
+    assert.equal(formatUpdate(selectReport(noOp)).split('\n').length, 1);
     await rollbackMachine(machinePath, applied.backup, { runStep: () => {}, generatedDir: join(directory, 'generated') });
     assert.equal(read(join(home, 'cordis.patch.yml')), oldPatch);
     assert.equal(existsSync(modulePath), existing);
@@ -359,6 +362,7 @@ test('apply grants a recorded installed exact pair, rechecks doctor and then con
 test('unknown installed version, runtime or source finding cannot acquire a recorded exemption', async t => {
   const { machine, machinePath } = fixture(t);
   const targets = deploymentTargets(machine, 'unused', verifiedCatalog);
+  assert.equal(verifiedPairs(targets, denied, verifiedCatalog).length, 1);
   const grant = () => assert.fail('unverified pair was granted');
   await assert.rejects(updateMachine(machinePath, 'test-unknown-pair', true, {
     catalog, doctor: async () => denied, runStep: () => {}, grantExemption: grant,
@@ -702,6 +706,8 @@ test('matching manifests do not conceal missing actual packages', async t => {
   });
   assert.equal(installs, 4);
   assert.equal(report.noOp, undefined);
+  assert.equal(report.restartRequired, true);
+  assert.match(formatUpdate(selectReport(report)), /重启/);
 });
 
 test('post-install compatibility denial retains backups and untouched patches; authorized retry only applies configuration', async t => {
@@ -836,21 +842,37 @@ test('CLI separates JSON format from verbosity and hides unchanged items and pri
   assert.ok(!text.includes('node-addon-native-custom-loader'));
   assert.ok(verbose.includes('node-addon-native-custom-loader'));
   assert.ok(compact.files.some(file => file.added?.includes('private-row')));
-  assert.match(text, /machine\.yaml 与实际安装不符/);
-  assert.match(text, /\[global\] declared-unrelated: .*实际未安装，可删除/);
-  assert.match(text, /\[global\] live-unrelated: 声明与实际取值不同/);
-  assert.match(text, /\[web\] live-profile-plugin: 实际已安装/);
+  assert.doesNotMatch(text, /declared-unrelated|live-unrelated|live-profile-plugin/);
+  assert.match(verbose, /\[global\] declared-unrelated: .*实际未安装，可删除/);
+  assert.match(verbose, /\[global\] live-unrelated: 声明与实际取值不同/);
+  assert.match(verbose, /\[web\] live-profile-plugin: 实际已安装/);
   for (const output of [text, verbose, JSON.stringify(compact), JSON.stringify(full)]) {
     assert.doesNotMatch(output, /secret-marker|declared-secret|installed-secret/);
   }
   assert.equal(readYaml(machine.deployment.globalWorkspacePath).overrides[changedName], '0.0.1', 'preview did not apply changes');
 });
 
+test('assertion diagnostics keep the explicit reason without leaking values', () => {
+  const secret = 'private-value';
+  assert.throws(() => assert.deepEqual({ key: secret }, {}, 'bad setting'), error => {
+    assert.equal(validationMessage(error), 'bad setting');
+    return true;
+  });
+  assert.throws(() => assert.equal(secret, 'expected'), error => {
+    assert.ok(!validationMessage(error).includes(secret));
+    return true;
+  });
+});
+
 test('doctor summary retains actionable failures while verbose adds successful package observations', () => {
   const report = { checked: 2, runtimeVersion: '1.0.0', blocked: 1, next: 'repair installation', checks: [
     { profile: 'web', name: 'healthy-plugin', installedVersion: '1.0.0', targetVersion: '1.0.0', entry: '/fixture/healthy.js' },
   ], issues: [{ profile: 'web', name: 'broken-plugin', status: 'invalid-built-entry', entry: '/fixture/missing.js', reason: 'resolved-file-not-found' }] };
+  const success = formatDoctor({ checked: 2, runtimeVersion: report.runtimeVersion, blocked: 0, issues: [] });
+  assert.equal(success.split('\n').length, 1);
+  assert.ok(success.includes(report.runtimeVersion));
   const summary = selectReport(report), full = selectReport(report, true);
+  assert.ok(formatDoctor(summary).includes(report.next));
   assert.deepEqual(summary.issues, full.issues);
   assert.equal(summary.checks, undefined);
   assert.ok(formatDoctor(summary).includes('/fixture/missing.js'));

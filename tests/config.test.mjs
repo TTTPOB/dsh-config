@@ -583,13 +583,16 @@ test('check renders current input without requiring or creating staged patches',
   for (const name of ['home', 'web']) writeFileSync(join(snapshot, `${name}.patch.yml`), '- id: obsolete-configuration\n');
   const current = run();
   assert.equal(current.status, 0);
-  assert.match(current.stdout, /current configuration checks passed/);
+  assert.ok(current.stdout.includes('current-input'));
   const generatedDir = join(directory, 'output');
   renderMachine(path, 'current-input', undefined, { stage: false, generatedDir });
   assert.ok(!existsSync(generatedDir));
   machine.features.sessionTools = 'invalid-current-input';
   writeFileSync(path, JSON.stringify(machine));
-  assert.equal(run().status, 1);
+  const invalid = run();
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /sessionTools/);
+  assert.ok(!invalid.stderr.includes(machine.features.sessionTools));
 });
 test('UI-owned configuration is never rendered, so live picks survive an apply', t => {
   const { rendered } = renderMachine(example, 'ui-owned', undefined, { generatedDir: fixture(t) });

@@ -179,9 +179,9 @@ node scripts/dsh-config.mjs doctor --machine workstation
 
 Update 默认只展开变化的受管依赖与阻塞，显示旧来源 → 新来源（GitHub Release URL 默认缩短为 `OWNER/REPO@TAG/ASSET`）；不变项及非受管保留项只计数。Live 预览还列出变化的安装声明文件、配置 patch 的新增／移除／修改行 ID 和用户全局指令的文本差异；不会打印 patch 中可能含凭据的配置值。Live 依赖变化按目标与当前安装的 manifest 比较，实际解析版本与入口由 doctor 检查；offline 仅与输入声明／快照比较，不检查本机配置。
 
-若机器有 `installation` 块，live 报告会单独列出非受管键的三类不符：仅声明未安装、取值不同、已安装但未声明。仅声明的键不会进入目标，取值不同的键保留实际安装值。可按提示更新 `machine.yaml`；这些提示不计入依赖变化，也不触发安装。
+若机器有 `installation` 块，live 的 `--verbose` 文本和 JSON 报告会列出非受管键的三类不符：仅声明未安装、取值不同、已安装但未声明。仅声明的键不会进入目标，取值不同的键保留实际安装值。可按提示更新 `machine.yaml`；这些提示不计入依赖变化，也不触发安装。
 
-Doctor 默认首行显示结果与已检查数量，只展开问题与下一步，通过项不逐项显示。输出格式与详细程度独立控制：
+Doctor 默认显示检查数量与运行时版本，只展开问题和配置差异。仅当所有阻塞项均可按清单自动授权时才提示 `update --apply`，此时 JSON 包含 `next`。输出格式与详细程度独立控制：
 
 | 参数 | 输出 |
 |---|---|
@@ -223,7 +223,7 @@ node scripts/dsh-config.mjs update --machine workstation --apply
 
 入口合并受管安装目标，通过 pnpm 安装并核对解析／兼容结果，再应用配置；清单的 `runtimeVersion` 选择精确 CLI 版本，live 预览报告已装／目标版本，即使 manifests 未变化，CLI 版本不同也会重装。只有 profile 依赖变化或只有 profile 包有安装问题时，apply 只重装 profile，不跑全局安装；CLI 版本、全局 workspace 或全局包有变化时先装全局，再装各 profile。未声明 `runtimeVersion` 的调用仍保留已安装 CLI 版本；不启停 Host。同一目标重复 apply 会收敛到同一状态；目标声明、配置与实际解析已一致时，报告无需更新，不重复备份、安装或改写文件。
 
-需要变更时先保留本次文件备份。安装后若只剩清单已记录的精确兼容拒绝，一次 apply 会写入所需豁免并重新检查，无需维护脚本逐项执行 allow-version 或第二次 apply。未知组合或安装／入口问题仍保留已安装状态和备份，不应用配置。安装／入口问题会阻止自动兼容授权；终端显示具体阻塞项，完整报告保存在备份的 `doctor.json`，按报告的具体原因处理。通过后仍是“已安装，待原 Host 启动验收”。
+需要变更时先保留本次文件备份。安装后若只剩清单已记录的精确兼容拒绝，一次 apply 会写入所需豁免并重新检查，无需维护脚本逐项执行 allow-version 或第二次 apply。未知组合或安装／入口问题仍保留已安装状态和备份，不应用配置。安装／入口问题会阻止自动兼容授权；终端显示具体阻塞项，完整报告保存在备份的 `doctor.json`，按报告的具体原因处理。`update --apply` 的 JSON 用 `restartRequired` 标明是否执行了依赖或运行时安装。仅更新配置、本地插件或无需更新时为 `false`，实际安装及 `rollback` 恢复安装后为 `true`。
 
 Apply 在 stderr 即时报告 pre-install doctor、global install（需要时）、profile install、post-install doctor 与精确豁免后的 doctor。安装器 stdout/stderr 直接写入私有 `generated/global-install.log` 和 `generated/profile-install.log`，运行期间即可查看，不等命令结束。每个安装步骤沿用 600 秒上限，超时强制结束直接子进程。外部维护流程应为整次 apply 设明确边界，超时结束其独立进程组，并在 finally 恢复目标服务；不要用同步缓冲的外层调用让日志和恢复一直等待。恢复服务不等于回滚安装，失败的备份继续保留。
 

@@ -6,7 +6,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import YAML from 'yaml';
-import { summarizeFiles, summarizeAgentsMd, formatDoctor } from './report.mjs';
+import { summarizeFiles, summarizeAgentsMd, formatDoctor, validationMessage } from './report.mjs';
 import { root, readYaml, readDependencyCatalog, resolveDependencyTargets, renderMachine, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, planAgentsMd } from './lib.mjs';
 import { resolveManagedHome } from './local-plugins.mjs';
 import { withCandidates } from './candidate-assets.mjs';
@@ -149,13 +149,7 @@ export async function inspectInstallation(machine, targets) {
       }
     } finally { await ctx.fiber.dispose(); }
   }
-  return { issues, checked: checks.length, checks, runtimeVersion, hostManifest, blocked: issues.length, next: doctorNext(issues) };
-}
-
-export function doctorNext(issues) {
-  if (!issues.length) return '解析与兼容检查通过；未检查运行中 Host 的激活状态。';
-  if (issues.some(issue => issue.status !== 'compatibility-blocked')) return '先修复上述安装／入口问题；这些问题会阻止自动兼容授权。';
-  return '仅剩兼容拒绝：update --apply 可授权清单已验证的精确组合；未记录的组合须先验证。';
+  return { issues, checked: checks.length, checks, runtimeVersion, hostManifest, blocked: issues.length };
 }
 
 export function runStep(argv, cwd, env = process.env, { logDir = join(root, 'generated'), timeoutMs = 600000, killSignal = 'SIGKILL' } = {}) {
@@ -173,7 +167,7 @@ export function runStep(argv, cwd, env = process.env, { logDir = join(root, 'gen
   if (child.error || child.status !== 0) throw new Error(`Step failed (${kind}, ${child.error?.code ?? child.status ?? child.signal}); private log: ${log}`);
 }
 
-export async function grantVerifiedCompatibility(machine, targets, report, catalog, grant) {
+export function verifiedPairs(targets, report, catalog) {
   if (!report.blocked || !report.runtimeVersion) return [];
   const records = catalog.verifiedCompatibility ?? {};
   const pairs = report.issues.map(issue => ({ issue, identity: `${issue.name}@${issue.version}` }));
@@ -183,6 +177,12 @@ export async function grantVerifiedCompatibility(machine, targets, report, catal
     || !records[identity]?.includes(report.runtimeVersion)
     || !targets.entries.some(target => target.name === issue.name && target.version === issue.version
       && target.target && (target.scope === 'global-override' || target.profile === issue.profile)))) return [];
+  return pairs;
+}
+
+export async function grantVerifiedCompatibility(machine, targets, report, catalog, grant) {
+  const pairs = verifiedPairs(targets, report, catalog);
+  if (!pairs.length) return [];
   if (!grant) {
     const require = createRequire(resolveInstalledHost(machine.deployment));
     const boot = await import(pathToFileURL(require.resolve('@deepseek-ai/dsh-app-boot')).href);
@@ -221,7 +221,7 @@ export async function rollbackMachine(machinePath, backup, dependencies = {}) {
   const generatedDir = dependencies.generatedDir ?? join(root, 'generated');
   const execute = dependencies.runStep ?? ((argv, cwd, env) => runStep(argv, cwd, env, { logDir: generatedDir }));
   await installDeclared(deployment, globalInstallArguments(deployment, installedVersion, { recovery: true }), execute);
-  return { backup, restoredFiles: files.length, runtimeVersion: installedVersion, activation: 'rolled-back; start the Host and verify it' };
+  return { backup, restoredFiles: files.length, runtimeVersion: installedVersion, restartRequired: true };
 }
 
 export async function updateMachine(machinePath, label, apply = false, dependencies = {}) {
@@ -237,7 +237,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
     ? deploymentTargets(machine, join(dirname(machinePath), 'snapshot'), catalog)
     : resolveDependencyTargets(join(dirname(machinePath), 'snapshot'), machine.installation, catalog, machine.features, machine.quota);
   const blocked = targets.entries.filter(row => row.status.startsWith('blocked'));
-  const preview = { input: live ? 'live' : 'offline', entries: targets.entries, blocked: blocked.length, apply: false, hostLifecycle: 'external-maintenance-window' };
+  const preview = { input: live ? 'live' : 'offline', entries: targets.entries, blocked: blocked.length, apply: false };
   if (live) preview.declarationDrift = targets.declarationDrift;
   if (catalog.runtimeVersion) {
     preview.runtime = { targetVersion: catalog.runtimeVersion };
@@ -294,7 +294,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   const needsGlobalInstall = preview.runtime?.changed || changedManifests.includes(deployment.globalWorkspacePath) || installIssues.some(issue => !fromProfile(issue));
   const needsInstall = needsGlobalInstall || changedManifests.length > 0 || installIssues.length > 0;
   let granted = [];
-  if (!needsInstall && !configChanged && !before.blocked) return { ...preview, apply: true, noOp: true, granted, activation: 'No target changes; Host activation was not checked.' };
+  if (!needsInstall && !configChanged && !before.blocked) return { ...preview, apply: true, noOp: true, granted, restartRequired: false };
   const installArguments = needsGlobalInstall ? globalInstallArguments(deployment, catalog.runtimeVersion) : undefined;
   const generatedDir = dependencies.generatedDir ?? join(root, 'generated');
   mkdirSync(generatedDir, { recursive: true, mode: 0o700 });
@@ -312,16 +312,17 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   const execute = dependencies.runStep ?? ((argv, cwd, env) => runStep(argv, cwd, env, { logDir: generatedDir }));
   let globalPending = Boolean(installArguments);
   try {
+    let report = before;
     if (needsInstall) {
       for (const [path, contents] of manifests) if (changedManifests.includes(path)) writeFileSync(path, contents, { mode: 0o600 });
       await installDeclared(deployment, installArguments, async (argv, cwd, env) => {
         await execute(argv, cwd, env);
         if (argv === installArguments) globalPending = false;
       });
+      console.error('[apply] post-install doctor started');
+      report = await inspect(machine, targets);
+      console.error(`[apply] post-install doctor finished: blocked=${report.blocked}`);
     }
-    console.error('[apply] post-install doctor started');
-    let report = needsInstall ? await inspect(machine, targets) : before;
-    console.error(`[apply] post-install doctor finished: blocked=${report.blocked}`);
     if (report.blocked) {
       granted = await grantVerifiedCompatibility(machine, targets, report, catalog, dependencies.grantExemption);
       if (granted.length) {
@@ -332,7 +333,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
     }
     if (report.blocked) {
       writeFileSync(join(backup, 'doctor.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
-      throw new Error(`Post-install doctor blocked configuration application:\n${formatDoctor({ ...report, next: doctorNext(report.issues) }, dependencies.verbose)}\nFull report: ${join(backup, 'doctor.json')}`);
+      throw new Error(`Post-install doctor blocked configuration application:\n${formatDoctor(report, dependencies.verbose)}\nFull report: ${join(backup, 'doctor.json')}`);
     }
     // Publish source files before the patch that references them.
     for (const { path, contents } of localPlugins) {
@@ -343,9 +344,9 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   } catch (error) {
     // Restore the global declaration so a retry without rollback still sees the global change.
     if (globalPending) copyFileSync(join(backup, String(backupFiles.indexOf(deployment.globalWorkspacePath))), deployment.globalWorkspacePath);
-    throw new Error(`${error.message}; backup retained: ${backup}. Installation may have changed; Host was not started or stopped.`);
+    throw new Error(`${validationMessage(error)}; backup retained: ${backup}`);
   }
-  return { ...preview, apply: true, backup, granted, activation: 'installed-not-activated; external Host restart and behavior verification required' };
+  return { ...preview, apply: true, backup, granted, restartRequired: needsInstall };
 }
 
 export function isolatedTest(machinePath, label, tarballs = [], execute, { generatedDir = tmpdir() } = {}) {

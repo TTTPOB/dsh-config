@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { renderMachine, renderAgentsMd, planAgentsMd, resolveMachineArgument, parseCommandArguments, validateMachine, validatePatch, readYaml, resolveDependencyTargets } from './lib.mjs';
-import { deploymentTargets, doctor, isolatedTest, updateMachine, rollbackMachine, normalizeDeployment } from './deployment.mjs';
-import { formatDoctor, formatUpdate, selectReport, summarizeAgentsMd } from './report.mjs';
+import { renderMachine, renderAgentsMd, planAgentsMd, resolveMachineArgument, parseCommandArguments, validateMachine, validatePatch, readYaml, readDependencyCatalog, resolveDependencyTargets } from './lib.mjs';
+import { deploymentTargets, doctor, isolatedTest, updateMachine, rollbackMachine, normalizeDeployment, verifiedPairs } from './deployment.mjs';
+import { formatDoctor, formatUpdate, selectReport, summarizeAgentsMd, validationMessage } from './report.mjs';
 
 try {
   const { command, machineArgument, apply, offline, json, verbose, tarballs, backup } = parseCommandArguments(process.argv.slice(2));
@@ -16,11 +16,11 @@ try {
     console.log(`Private staging output: ${output}`);
   } else if (command === 'check') {
     renderMachine(path, label, undefined, { stage: false });
-    console.log(`${label}: current configuration checks passed`);
     const machine = readYaml(path);
     const pending = resolveDependencyTargets(snapshotDir, machine.installation, undefined, machine.features, machine.quota).entries
       .filter(row => row.status.startsWith('blocked'));
-    if (pending.length) console.log(`待发布来源（结构检查不验证安装）：${[...new Set(pending.map(row => row.name))].join(', ')}`);
+    console.log(`✓ ${label} 配置检查通过`);
+    if (pending.length) console.log(`待发布来源：${[...new Set(pending.map(row => row.name))].join(', ')}`);
   } else if (command === 'update') {
     const report = selectReport(await updateMachine(path, label, apply, { offline, verbose }), verbose);
     console.log(json ? JSON.stringify(report, null, 2) : formatUpdate(report, verbose));
@@ -32,18 +32,20 @@ try {
   } else if (command === 'doctor') {
     const machine = validateMachine(readYaml(path));
     machine.deployment = normalizeDeployment(machine.deployment);
-    const targets = deploymentTargets(machine, snapshotDir);
+    const catalog = readDependencyCatalog();
+    const targets = deploymentTargets(machine, snapshotDir, catalog);
     const report = await doctor(machine, targets);
     const unresolvedAssets = targets.entries.filter(row => row.status.startsWith('blocked'));
     const files = [summarizeAgentsMd(planAgentsMd(machine.deployment.home, renderAgentsMd(machine)))];
-    const result = selectReport({ ...report, files, unresolvedAssets, blocked: report.blocked + unresolvedAssets.length,
-      ...(unresolvedAssets.length ? { next: '补齐清单中缺少的精确发布资产，并处理上述安装问题。' } : {}),
-    }, verbose);
+    if (!unresolvedAssets.length && verifiedPairs(targets, report, catalog).length) {
+      const selector = /^[\w-]+$/.test(machineArgument) ? `--machine ${machineArgument}` : `'${path.replaceAll("'", "'\\''")}'`;
+      report.next = `兼容授权：node scripts/dsh-config.mjs update ${selector} --apply`;
+    }
+    const result = selectReport({ ...report, files, unresolvedAssets, blocked: report.blocked + unresolvedAssets.length }, verbose);
     console.log(json ? JSON.stringify(result, null, 2) : formatDoctor(result, verbose));
-    if (report.blocked || targets.entries.some(row => row.status.startsWith('blocked'))) process.exitCode = 2;
+    if (result.blocked) process.exitCode = 2;
   }
 } catch (error) {
-  // Assertion details can contain full config objects; never forward them.
-  console.error(error?.code === 'ERR_ASSERTION' ? 'Validation failed; inspect private staging output locally.' : error.message);
+  console.error(validationMessage(error));
   process.exitCode = 1;
 }
