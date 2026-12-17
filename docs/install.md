@@ -217,6 +217,15 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
 安装前检查来源、版本、激活状态和清单中的精确兼容授权。Hook 调用 Plugin Manager 卸载再安装，安装失败时尝试恢复原 URL；`restored` 表示本次更新失败但原插件已恢复，`restore-failed` 表示恢复未确认。`restart-required` 不是热更新成功。每次成功都回读插件行和版本，整批结束后重跑 doctor；多包串行，失败不回退先前已完成的包。doctor 核对磁盘安装，不代替浏览器验收。
 
+#### 已知项：pnpm 跨主版本升级时复验安装与回滚
+
+安装布局由 pnpm 切换，dsh-config 不自行搬移依赖。pnpm 11.24.0 在临时小项目中通过了无交互终端（TTY）的 `isolated → hoisted → isolated` 连续安装测试。这只验证了该版本的布局切换，不代表完整 Web profile 的回滚已验证，也不能推断下一主版本行为相同。
+
+升级 pnpm 主版本（如 11 → 12）前，在隔离副本中用目标版本复验：
+
+1. 从已有 `isolated` 安装开始，按正式部署的参数和非交互环境切到 `hoisted`，再按回滚流程恢复原配置并重装。两次都应无需人工确认；若出现 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`，先暂停升级，核对新版的目录重建确认规则。
+2. 每次安装后核对 `node_modules/.modules.yaml` 的 `nodeLinker` 和插件实际解析入口。切到 `hoisted` 后，验证同一 Host 上已打开的页面能加载新版插件，不能只看安装退出码或 doctor。
+
 ### 精确兼容豁免
 
 已完成成品行为验证的精确组合记录在共用清单的 `verifiedCompatibility` 中，格式为 `package@exactVersion: [exactRuntimeVersion]`。授权 `update --apply` 时，入口先核对安装的目标版本、来源及 built entry；仅当剩余问题全部是已记录组合的兼容拒绝，才通过官方公开 API 写入对应 profile 的精确豁免，再运行 doctor 后应用配置。默认 preview 和 doctor 仍只读，未知组合或安装问题仍阻塞，不自动接受其他 fork／版本。
