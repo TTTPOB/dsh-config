@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { apply, releaseTarget } from '../plugins/release-updater.mjs';
+
+const pkg = '@example/demo';
+const from = '1.0.0-rc.2';
+const to = '1.0.0-rc.10';
+const asset = v => `https://github.com/org/demo/releases/download/v${v}/example-demo-${v}.tgz`;
+const source = asset(from);
+const spec = asset(to);
+
+function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, clientModules } = {}) {
+  const calls = [];
+  const progress = [];
+  const current = {
+    name: pkg, installed: true, enabled: true, removable: true, official: false, optional: false,
+    availability: 'profile', source, version: from, ...bundle,
+  };
+  const native = { native: true };
+  const manager = {
+    async listBundles({ names }) {
+      return names.includes(current.name) ? [current] : [];
+    },
+    async updateBundle(...args) {
+      assert.equal(this, manager);
+      calls.push(['native', ...args]);
+      return native;
+    },
+    async removeBundle(name) {
+      calls.push(['remove', name]);
+      return remove ? remove() : { application: 'applied', stage: 'remove' };
+    },
+    async installBundle(url, options) {
+      calls.push(['install', url, options]);
+      if (install) return install(url);
+      current.version = options.expected.version;
+      current.source = url;
+      return { application: 'applied', stage: 'enable', version: current.version };
+    },
+  };
+  let dispose;
+  apply({
+    pluginManager: manager,
+    get: key => ({ hmr, clientModules, profileContext: { dir: '/profile' } })[key],
+    effect: register => { dispose = register(); },
+    emit: (event, data) => progress.push([event, data]),
+  }, { packages });
+  return { manager, calls, progress, dispose, native };
+}
+
+test('only matching pinned releases of the same artifact advance by SemVer precedence', () => {
+  assert.ok(releaseTarget(source, spec, to));
+  assert.ok(releaseTarget(source, asset('1.0.0'), '1.0.0'));
+  for (const [old, url, version] of [
+    [source, spec, from], [source, source, from], [spec, source, from], ['latest', spec, to],
+    [source, spec.replace('/org/', '/other/'), to], [source, spec.replace('/demo/', '/other/'), to],
+    [source, spec.replace('example-demo-', 'other-'), to], [source, spec.replace(`v${to}`, 'latest'), to],
+    [source, spec.replace(`-${to}.tgz`, `-${from}.tgz`), to], [source, spec + '?download=1', to],
+    [source, spec.replace('github.com', 'github.com.invalid'), to], [source, asset('2.0'), '2.0'],
+  ]) assert.equal(releaseTarget(old, url, version), false, `${old} -> ${url} at ${version}`);
+});
+
+test('delegates unchanged outside the opted-in live profile path', async () => {
+  for (const opts of [
+    { packages: [] }, { hmr: false }, { bundle: { name: 'other' } }, { bundle: { enabled: false } },
+    { bundle: { removable: false } }, { bundle: { installed: false } }, { bundle: { official: true } },
+    { bundle: { availability: 'installation' } }, { bundle: { readOnlyReason: 'management-required' } },
+    { bundle: { source: `${pkg}@${from}` } }, { bundle: { version: '0.1.0' } },
+    { options: undefined }, { options: { spec, approvedBuilds: ['dependency'] } }, { options: { spec: source } },
+  ]) {
+    const { manager, calls, native } = fixture(opts);
+    const args = [pkg, to, 'options' in opts ? opts.options : { spec }];
+    assert.equal(await manager.updateBundle(...args), native);
+    assert.deepEqual(calls, [['native', ...args]]);
+  }
+});
+
+test('serializes the whole update and rechecks inventory before a duplicate removal', async () => {
+  const { manager, calls, progress, native } = fixture();
+  const options = { spec, requestId: 'update-1', registry: null };
+  const update = () => manager.updateBundle(pkg, to, options);
+  const [first, second] = await Promise.all([update(), update()]);
+  assert.deepEqual(first, { from, to, step: 'install', result: { application: 'applied', stage: 'enable', version: to } });
+  assert.equal(second, native);
+  assert.deepEqual(calls, [
+    ['remove', pkg],
+    ['install', spec, { enabled: true, saveExact: false, expected: { name: pkg, version: to }, requestId: options.requestId, registry: options.registry }],
+    ['native', pkg, to, options],
+  ]);
+  assert.deepEqual(progress, ['checking', 'removing', 'installing'].map(step =>
+    ['plugin-manager/update-state', { step, requestId: options.requestId }]));
+});
+
+test('stops on removal refusal and reports a rejected operation without poisoning the queue', async () => {
+  let count = 0;
+  const refusal = { application: 'failed', stage: 'remove', error: { code: 'bundle-in-use' } };
+  const { manager, calls } = fixture({ remove() {
+    if (++count === 1) throw new Error('lock timeout');
+    return refusal;
+  } });
+  const update = () => manager.updateBundle(pkg, to, { spec });
+  const failure = await update();
+  assert.equal(failure.step, 'remove');
+  assert.equal(failure.result.error.diagnostic, 'lock timeout');
+  assert.equal((await update()).result, refusal);
+  assert.deepEqual(calls, [['remove', pkg], ['remove', pkg]]);
+});
+
+test('preserves a compatibility refusal or cancellation and restores the exact prior release independently', async () => {
+  for (const result of [
+    { application: 'failed', stage: 'install', error: { code: 'incompatible-version', incompatible: [{ name: pkg, version: to }] } },
+    { application: 'cancelled', stage: 'install' },
+  ]) {
+    const restore = { application: 'applied', stage: 'enable' };
+    const { manager, calls, progress } = fixture({ install: url => url === spec ? result : restore });
+    const answer = await manager.updateBundle(pkg, to, { spec, requestId: 'cancel-me' });
+    assert.deepEqual(answer, { from, to, step: 'install', result, restore });
+    assert.deepEqual(calls.at(-1), ['install', source, { enabled: true, saveExact: false, expected: { name: pkg, version: from } }]);
+    assert.equal(progress.at(-1)[1].step, 'restoring');
+  }
+});
+
+test('removes a failed activation and reports a failed recovery alongside the original failure', async () => {
+  const result = { application: 'failed', stage: 'enable' };
+  const { manager, calls } = fixture({ install(url) {
+    if (url === spec) return result;
+    throw new Error('offline');
+  } });
+  const answer = await manager.updateBundle(pkg, to, { spec });
+  assert.equal(answer.result, result);
+  assert.equal(answer.restore.error.diagnostic, 'offline');
+  assert.deepEqual(calls.map(([op, target]) => [op, target]), [['remove', pkg], ['install', spec], ['remove', pkg], ['install', source]]);
+});
+
+test('a stale client artifact cannot turn an installed package into a live success', async () => {
+  const clientModules = { artifactBaseline: () => ({ path: '/old/client.js' }) };
+  const { manager } = fixture({ clientModules });
+  const answer = await manager.updateBundle(pkg, to, { spec });
+  assert.equal(answer.result.application, 'restart-required');
+  assert.equal(answer.result.restartReason, 'package-moved');
+});
+
+test('disposal restores the original method without overwriting a later hook', async () => {
+  const { manager, dispose, native } = fixture();
+  dispose();
+  assert.equal(await manager.updateBundle(pkg, to, { spec }), native);
+  const other = fixture();
+  const later = () => 'later';
+  other.manager.updateBundle = later;
+  other.dispose();
+  assert.equal(other.manager.updateBundle, later);
+});
