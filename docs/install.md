@@ -238,7 +238,7 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
 `webDisabled: true` 的机器（如 `nas`）由 `templates/web.patch.yml.njk` 自动将 `firecrawl` 的 `search.enabled` 与 `fetch.enabled` 均置为 `false`，该行不注入 `web` 并保持 `active`。在 `render`、`check` 与 `update`（含 `--hot`）阶段，若私有补丁仍残留 `@firecrawl/dsh-firecrawl` 的 `- insert:` 行，配置检查会直接报错并阻止继续。
 
-[依赖清单](<../shared/dependencies.yaml>)用 `hotUpdate: true` 和显式 `profiles` 指定允许更新的包与 profile，限 `scope: profile`、`policy: release` 且非 `patchOnly`。当前已开放 `web` 的 `dsh-web-mobile`、`@nagi-ovo/dsh-visualize`、`dsh-better-sidebar`、`dsh-credits` 和 `@firecrawl/dsh-firecrawl`。其他 profile 即使装了同名包也不自动纳入。包须已选用、已安装、已启用、可移除且插件行正在运行。新旧来源须为同一 GitHub 仓库、同一资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
+[依赖清单](<../shared/dependencies.yaml>)用 `hotUpdate: true` 和显式 `profiles` 指定允许更新的包与 profile，限 `scope: profile`、`policy: release` 且非 `patchOnly`。当前已开放 `web` 的 `dsh-web-mobile`、`@nagi-ovo/dsh-visualize`、`dsh-better-sidebar`、`dsh-credits`、`@firecrawl/dsh-firecrawl`、`dsh-session-tools` 和 `dsh-claude-image-recovery`。其他 profile 即使装了同名包也不自动纳入。包须已选用、已安装、已启用、可移除且插件行正在运行。新旧来源须为同一 GitHub 仓库、同一资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
 
 **预览不连接 Host。** 应用时，CLI 连接目标 Home 下的 Unix socket `$DSH_HOME/run/release-updater/<profile>.sock`（试点为 `web.sock`）。插件随支持 HMR 的 Host 启动监听，目录权限 `0700`、socket 权限 `0600`，卸载时关闭。每个 Home 和 profile 只运行一个更新服务。无需 systemd 或 Web 登录；连接失败不会启动 Host。
 

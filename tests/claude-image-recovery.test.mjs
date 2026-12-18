@@ -1,20 +1,84 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveDependencyTargets } from '../scripts/lib.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { root, readYaml, renderMachine, resolveDependencyTargets, validatePatch } from '../scripts/lib.mjs';
 
-const name = 'dsh-claude-image-recovery';
+const recoveryName = 'dsh-claude-image-recovery';
+const sessionToolsName = 'dsh-session-tools';
 
-test('a required patch-only profile package installs in every consumer profile and blocks unpublished assets', () => {
-  const item = { package: name, scope: 'profile', policy: 'release', version: '0.1.0', required: true, patchOnly: true };
-  const installation = { webPackage: { dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', name] } } }, profiles: { headless: {} } };
-  const pending = { ...item, url: undefined, reason: 'Pending test asset' };
-  const blocked = resolveDependencyTargets('unused', installation, { packages: [pending] });
-  assert.equal(blocked.entries.filter(row => row.status === 'blocked-missing-release').length, 2);
-  assert.ok(!blocked.profiles.web.dependencies[name]);
-  assert.deepEqual(blocked.profiles.web.dsh.profile.bundles, ['@deepseek-ai/dsh-base']);
-  assert.ok(!blocked.globalWorkspace.overrides[name]);
-  const url = 'https://github.com/example/recovery/releases/download/v0.1.0/recovery.tgz';
-  const ready = resolveDependencyTargets('unused', installation, { packages: [{ ...item, url }] });
-  for (const profile of ['web', 'headless']) assert.equal(ready.profiles[profile].dependencies[name], url);
-  assert.ok(installation.webPackage.dsh.profile.bundles.includes(name));
+test('hot-update host bundles join existing web profile bundles without touching headless', () => {
+  const catalog = {
+    packages: [
+      {
+        package: recoveryName,
+        scope: 'profile',
+        profiles: ['web'],
+        policy: 'release',
+        bundle: true,
+        hotUpdate: true,
+        version: '0.2.0',
+        url: 'https://github.com/example/recovery/releases/download/v0.2.0/dsh-claude-image-recovery-0.2.0.tgz',
+      },
+      {
+        package: sessionToolsName,
+        scope: 'profile',
+        profiles: ['web'],
+        policy: 'release',
+        bundle: true,
+        hotUpdate: true,
+        version: '0.13.0',
+        url: 'https://github.com/example/session-tools/releases/download/v0.13.0/dsh-session-tools-0.13.0.tgz',
+      },
+    ],
+  };
+  const installation = {
+    webPackage: {
+      dependencies: {
+        [recoveryName]: 'https://github.com/example/recovery/releases/download/v0.1.1/dsh-claude-image-recovery-0.1.1.tgz',
+        [sessionToolsName]: 'https://github.com/example/session-tools/releases/download/v0.12.0/dsh-session-tools-0.12.0.tgz',
+      },
+      dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
+    },
+    profiles: {
+      headless: {
+        dependencies: {},
+        dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] } },
+      },
+    },
+  };
+  const ready = resolveDependencyTargets('unused', installation, catalog);
+  assert.deepEqual(ready.profiles.web.dsh.profile.bundles, [
+    '@deepseek-ai/dsh-base',
+    '@deepseek-ai/dsh-web-app',
+    recoveryName,
+    sessionToolsName,
+  ]);
+  assert.equal(ready.profiles.web.dependencies[recoveryName], catalog.packages[0].url);
+  assert.equal(ready.profiles.web.dependencies[sessionToolsName], catalog.packages[1].url);
+  assert.deepEqual(ready.profiles.headless.dependencies, {});
+  assert.deepEqual(ready.profiles.headless.dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless']);
+});
+
+test('rendered home patch overrides claude-image-recovery by id, drops session-tools insert, and keeps agy-image-recovery', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-p4-host-render-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const machine = readYaml(join(root, 'examples/workstation-machine.yaml'));
+  machine.features.sessionTools = true;
+  machine.features.activeContext = false;
+  machine.features.promptOverlay = false;
+  const machinePath = join(dir, 'machine.yaml');
+  writeFileSync(machinePath, JSON.stringify(machine));
+  const { rendered } = renderMachine(machinePath, 'test-host-bundles', undefined, { stage: false });
+  const rows = validatePatch(rendered.home);
+  const recoveryRows = rows.filter(row => row.entry.id === 'claude-image-recovery');
+  assert.equal(recoveryRows.length, 1);
+  assert.equal(recoveryRows[0].operation, 'patch');
+  assert.deepEqual(recoveryRows[0].entry.config, { providers: ['klaude-cl'] });
+  assert.equal(rows.filter(row => row.entry.id === 'session-tools').length, 0);
+  const agyRows = rows.filter(row => row.entry.id === 'agy-image-recovery');
+  assert.equal(agyRows.length, 1);
+  assert.equal(agyRows[0].operation, 'insert');
+  assert.deepEqual(agyRows[0].entry.config, { providers: ['agy-gateway'] });
 });
