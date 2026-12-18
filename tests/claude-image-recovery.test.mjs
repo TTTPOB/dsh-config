@@ -89,16 +89,21 @@ test('rendered home patch overrides claude-image-recovery by id, drops session-t
   const machinePath = join(dir, 'machine.yaml');
   writeFileSync(machinePath, JSON.stringify(machine));
   const { rendered } = renderMachine(machinePath, 'test-host-bundles', undefined, { stage: false });
+  const shared = readYaml(join(root, 'shared/defaults.yaml'));
   const rows = validatePatch(rendered.home);
+  const llmProviders = Object.keys(rows.find(row => row.entry.id === 'llm-pi-ai').entry.config.providers);
   const recoveryRows = rows.filter(row => row.entry.id === 'claude-image-recovery');
   assert.equal(recoveryRows.length, 1);
   assert.equal(recoveryRows[0].operation, 'patch');
-  assert.deepEqual(recoveryRows[0].entry.config, { providers: ['klaude-cl'] });
+  assert.ok(Array.isArray(recoveryRows[0].entry.config.providers) && recoveryRows[0].entry.config.providers.length > 0);
+  for (const provider of recoveryRows[0].entry.config.providers) {
+    assert.ok(llmProviders.includes(provider), `Expected recovery provider ${provider} in llm-pi-ai`);
+  }
   assert.equal(rows.filter(row => row.entry.id === 'session-tools').length, 0);
   const agyRows = rows.filter(row => row.entry.id === 'agy-image-recovery');
   assert.equal(agyRows.length, 1);
   assert.equal(agyRows[0].operation, 'insert');
-  assert.deepEqual(agyRows[0].entry.config, { providers: ['agy-gateway'] });
+  assert.deepEqual(agyRows[0].entry.config, shared.localPlugins.find(item => item.id === 'agy-image-recovery').config);
 });
 
 test('preserveLiveRows retires legacy session-tools insert by module name from live home patch', () => {

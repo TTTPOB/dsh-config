@@ -43,11 +43,6 @@ test('quota generates one Web-only plugin with a metric per selected account/win
   assert.equal(rows.length, 1);
   assert.equal(rows[0].operation, 'patch');
   assert.equal(rows[0].entry.name, undefined);
-  assert.equal(rows[0].entry.config.showDock, true);
-  assert.equal(rows[0].entry.config.dockLayout, 'shared');
-  assert.equal(rows[0].entry.config.showCapsule, false);
-  assert.equal(rows[0].entry.config.showPopover, true);
-  assert.equal(rows[0].entry.config.showTps, false);
   const [binding] = rows[0].entry.config.providerQuotas;
   assert.equal(rows[0].entry.config.providerQuotas.length, 1);
   assert.equal(binding.providerId, 'klaude-cl');

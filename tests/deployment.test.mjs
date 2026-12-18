@@ -271,7 +271,7 @@ test('each selected profile gets its own request and every request carries the d
   assert.deepEqual(calls, selected.map(profile => [profile, runtimeVersion]));
 });
 
-test('hotUpdateProfiles limits hot updates and gating to selected profiles while keeping a shared bundle on others', async t => {
+test('hotUpdateProfiles limits hot updates and gating to selected profiles and forces cold when another profile is also behind', async t => {
   const { machinePath, name, from, version, source, options, prepared, addProfile } = hotFixture(t);
   const targetUrl = options.catalog.packages[0].url;
   prepared();
@@ -298,11 +298,20 @@ test('hotUpdateProfiles limits hot updates and gating to selected profiles while
   assert.equal(redactRows.length, 1, 'home patch must contain exactly one secret-redact row');
   assert.equal(redactRows[0].operation, 'patch', 'home patch must override secret-redact instead of inserting it');
   assert.ok(redactRows[0].entry.config?.statistical?.minLength > 0);
-  // Confirm hot update targets only web even when headless is also behind.
+  // When only web is behind, the batch takes the hot path for web.
   writeJson(webPath, { ...webManifest, dependencies: { [name]: source } });
-  const plan = await updateMachine(machinePath, 'web-only-hot', false, options);
-  assert.deepEqual(plan.entries.filter(row => row.changed).map(row => [row.profile, row.action]), [['web', 'hot-bundle']]);
-  assert.ok(!plan.cold);
+  const webOnly = await updateMachine(machinePath, 'web-only-hot', false, options);
+  assert.deepEqual(webOnly.entries.filter(row => row.changed).map(row => [row.profile, row.action]), [['web', 'hot-bundle']]);
+  assert.ok(!webOnly.cold);
+  // When headless is also behind, the mixed batch stays cold rather than updating web independently.
+  writeJson(headless, { ...headlessManifest, dependencies: { [name]: source } });
+  const bothBehind = await updateMachine(machinePath, 'both-behind-cold', false, options);
+  assert.deepEqual(
+    bothBehind.entries.filter(row => row.changed).map(row => [row.profile, row.action]).sort(),
+    [['headless', 'cold'], ['web', 'hot-bundle']],
+  );
+  assert.ok(bothBehind.cold);
+  await assert.rejects(updateMachine(machinePath, 'both-behind-cold', true, options), /Cold installation/);
 });
 
 test('apply deduplicates legacy live secret-redact insert rows while keeping unrelated inserts', async t => {

@@ -71,7 +71,7 @@ Web profile 统一启用 `@nagi-ovo/dsh-visualize`，使用依赖清单中的精
 
 ### Better Sidebar
 
-Web profile 使用个人 fork `dsh-better-sidebar@0.32.1-fork1` 的精确 GitHub Release tarball，由[依赖清单](shared/dependencies.yaml)管理；其他 profile 不自动安装。插件通过自身 bundle 挂载 `better-sidebar` 并支持 Release 热更新，不覆盖界面拥有的偏好字段。
+Web profile 使用个人 fork `dsh-better-sidebar` 的精确 GitHub Release tarball，版本与来源以[依赖清单](shared/dependencies.yaml)为准；其他 profile 不自动安装。插件通过自身 bundle 挂载 `better-sidebar` 并支持 Release 热更新，不覆盖界面拥有的偏好字段。
 
 个人 fork 使用宿主异步鉴权，支持 Cloudflare Access；手机条件 `(max-width: 1023px) and (pointer: coarse)` 下不挂载客户端增强，保留原生工作区和 Mobile Workbench。模式在插件激活时判断，改变设备模式后刷新页面。后端仍加载，桌面窄窗口鼠标设备仍启用。配置检查和 update dry-run 不代表插件已安装；浏览器和手机实际效果由用户验收。
 
@@ -144,7 +144,7 @@ Team 模式在根会话中开启，同一树的普通子代理共享任务看板
 
 可选 `installation.globalWorkspace`／`installation.webPackage` 为离线命令提供安装输入。Live update 的依赖以本机当前安装为基线，共用清单覆盖受管项；仅写在 `machine.yaml` 里的非受管依赖不会被安装，声明不符会单独提示。受管 fork／个人插件选择精确 Release URL，明确允许的官方包、普通库与第三方插件保留精确 registry pin。缺精确资产会阻塞正式更新，不自动换版本或回退本地来源。
 
-[Release 热更新](docs/install.md#web-release-热更新)只更新清单明确允许、且目标 profile 已选用的组合包。目前仅试点 Web 的 Mobile Workbench。首次启用先冷安装并切换 Host；之后在目标机用 `update --machine <name> --hot` 预览，确认后加 `--apply`。`--hot` 不同步配置、本地插件或全局指令；部署这些改动请另用普通 `update`。
+[Release 热更新](docs/install.md#web-release-热更新)只更新[依赖清单](shared/dependencies.yaml)中标记 `hotUpdate: true` 且目标 profile 在其 `profiles`／`hotUpdateProfiles` 范围内已选用的组合包。首次启用先冷安装并切换 Host；之后在目标机用 `update --machine <name> --hot` 预览，确认后加 `--apply`。`--hot` 不同步配置、本地插件或全局指令；部署这些改动请另用普通 `update`。
 
 `deployment` 可省略；doctor、update 默认预览和 apply 使用执行机器的 DSH_HOME／用户主目录及 pnpm 公共信息推导部署路径，显式路径支持 `~/` 和已定义环境变量。`update --offline`、render/check 只消费机器声明或快照，不引入执行机器的安装输入。共用本地模块要求明确的绝对 `deployment.home`，或沿已有一致的 `home/plugins` 目录；离线不展开 `~` 或环境变量，位置缺失或歧义会报错。具体默认和覆盖方式见[部署位置](docs/install.md#2-声明本机部署位置)。
 
