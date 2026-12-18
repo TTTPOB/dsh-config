@@ -239,9 +239,13 @@ packages:
     url: https://github.com/TTTPOB/dsh-mobile-workbench/releases/download/v3.5.3/dsh-web-mobile-3.5.3.tgz
   - package: "@firecrawl/dsh-firecrawl"
     scope: profile
+    bundle: true
+    hotUpdate: true
+    profiles:
+      - web
     policy: release
-    version: 0.2.0-fork4
-    url: https://github.com/TTTPOB/dsh-firecrawl/releases/download/v0.2.0-fork4/firecrawl-dsh-firecrawl-0.2.0-fork4.tgz
+    version: 0.2.0-fork5
+    url: https://github.com/TTTPOB/dsh-firecrawl/releases/download/v0.2.0-fork5/firecrawl-dsh-firecrawl-0.2.0-fork5.tgz
   - package: dsh-claude-image-recovery
     scope: profile
     required: true

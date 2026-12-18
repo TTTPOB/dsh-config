@@ -46,10 +46,11 @@ export function webDisabled(machine) {
 export function withoutExternalPrivateRows(text) {
   const document = YAML.parseDocument(text, { customTags: [{ tag: jsTag.tag, resolve: expression => expression }] });
   assert.ok(!document.errors.length && YAML.isSeq(document.contents), 'Invalid private patch YAML');
-  const external = entry => /^(@deepseek-ai\/dsh-mcp-client|@firecrawl\/)/.test(String(entry.get('name') ?? ''));
+  const external = entry => /^(@deepseek-ai\/dsh-mcp-client|@firecrawl\/)/.test(String(entry.get('name') ?? ''))
+    || entry.get('id') === 'firecrawl';
   document.contents.items = document.contents.items.filter(row => {
     const insert = row.get('insert');
-    if (!YAML.isSeq(insert)) return true;
+    if (!YAML.isSeq(insert)) return !external(row);
     insert.items = insert.items.filter(entry => !external(entry));
     return insert.items.length > 0;
   });

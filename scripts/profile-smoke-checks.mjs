@@ -85,7 +85,7 @@ function offlineCredits(homeRows) {
 
 export function smokeProviders(homeRows, webDisabled) {
   const rows = [offlineCredits(homeRows)];
-  if (!webDisabled) rows.push({ id: 'firecrawl-fetch-smoke', name: '@firecrawl/dsh-firecrawl/fetch', config: { apiKey: '<FIRECRAWL_API_KEY>' } });
+  if (!webDisabled) rows.push({ id: 'firecrawl', config: { search: { enabled: false }, fetch: { enabled: true, apiKey: '<FIRECRAWL_API_KEY>' } } });
   return rows;
 }
 
@@ -111,7 +111,8 @@ export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, 
   }
   if (webDisabled) {
     assert.ok(!entries.some(row => row.disabled !== true && (['web', 'web-fetch-http', 'web-search-deepseek', 'web-deepseek-api'].includes(row.id)
-      || row.name === '@firecrawl/dsh-firecrawl/fetch')), 'dump-config: MCP-only preset unexpectedly enables a Web backend');
+      || row.name === '@firecrawl/dsh-firecrawl/fetch'
+      || (row.id === 'firecrawl' && (row.config?.search?.enabled === true || row.config?.fetch?.enabled === true)))), 'dump-config: MCP-only preset unexpectedly enables a Web backend');
   }
   const runtime = entries.find(row => row.id === 'ptc-runtime');
   assert.equal(runtime?.name, '@deepseek-ai/dsh-ptc-runtime-node');

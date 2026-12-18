@@ -170,6 +170,10 @@ test('private smoke rows drop external services and keep every local row with it
     "      name: '@deepseek-ai/dsh-mcp-client'",
     '    - id: local-fixture',
     "      name: '@deepseek-ai/dsh-client-ui-chat'",
+    '- id: firecrawl',
+    '  config:',
+    '    fetch:',
+    '      apiKey: <REDACTED>',
     '- id: connection',
     '  config:',
     '    trustedHosts: !!js ctx.webStartup.trustedHosts',
@@ -195,6 +199,8 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   assert.deepEqual(production.find(row => row.id === exa.id), exa);
   const apiEnabled = rows => rows.findLast(row => row.id === 'web-deepseek-api')?.disabled !== true;
   assert.equal(apiEnabled(production), false);
+  const disabledFirecrawl = production.findLast(row => row.id === 'firecrawl');
+  assert.deepEqual(disabledFirecrawl, { id: 'firecrawl', config: { search: { enabled: false }, fetch: { enabled: false } } });
   assert.ok(!production.some(row => row.config?.fetchProvider));
   machine.homePrivate = withoutExternalPrivateRows(machine.homePrivate);
   const controlled = render();
@@ -210,6 +216,13 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   delete api.disabled;
   assert.throws(verify, /unexpectedly enables a Web backend/);
   api.disabled = true;
+  const fc = dump.findLast(row => row.id === 'firecrawl');
+  fc.config.fetch.enabled = true;
+  assert.throws(verify, /unexpectedly enables a Web backend/);
+  fc.config.fetch.enabled = false;
+  fc.config.search.enabled = true;
+  assert.throws(verify, /unexpectedly enables a Web backend/);
+  fc.config.search.enabled = false;
   for (const preset of presets) {
     const row = preset.config.plugins.find(row => row.id === 'tool-web');
     delete row.disabled;
@@ -222,7 +235,7 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   const enabled = render();
   assert.equal(apiEnabled(enabled), true);
   const selected = enabled.find(row => row.id === 'web').config.fetchProvider;
-  assert.ok(smokeProviders(enabled, webDisabled(machine)).some(row => row.name === '@firecrawl/dsh-' + selected + '/fetch'));
+  assert.ok(smokeProviders(enabled, webDisabled(machine)).some(row => row.id === selected && row.config?.fetch?.enabled === true && row.config?.search?.enabled === false));
 });
 
 test('dump assertions require the isolated bind and a single progressive registry', () => {
