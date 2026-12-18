@@ -200,6 +200,32 @@ Doctor 默认显示检查数量与运行时版本，只展开问题和配置差�
 
 Cordis／DSH 服务包核对共享身份；Schemastery 普通库允许同版本不同物理副本，使用 Host Config 校验确认行为。成品预检以打包后的 manifest 为准，`workspace:*` 可能在 pack 后成为精确 fork peer。只做 import 不能替代工具或 UI 的受影响行为验收。
 
+### Web Release 热更新
+
+在目标机的配置仓库执行。远端先通过 SSH 登录，再以运行 Web 服务的用户执行；`--machine` 只选输入，不连接远端。
+
+```sh
+node scripts/dsh-config.mjs update --machine workstation --hot
+node scripts/dsh-config.mjs update --machine workstation --hot --apply
+```
+
+**首次准备需要一次正常的冷安装与 Host 切换**，按下节执行，不要在运行中的 Host 上直接应用安装变更。只对已选入热更新试点的 Web profile，配置仓库将该 profile 的 pnpm 工作区设为 `nodeLinker: hoisted`、`autoInstallPeers: false` 并部署本地 `release-updater`。布局影响整个 Web profile，不改全局安装。这两项是上游新建 profile 的默认值，已有配置不会自动补齐；原部署命令使用 `--ignore-workspace`，因此安装时也需要显式传入布局。pnpm 默认的 isolated 布局下，pnpm 换版后 Host 可能仍在发送旧版客户端脚本，即使包管理器和 doctor 均已读到新版本。预览出现布局迁移、CLI 升级、其他安装变化或资产阻塞时，`--hot` 整批停止，不写配置、不自动降级到直接安装。只改配置或本地插件时沿用原有配置部署流程。
+
+`hotUpdate: true` 仅限 `profiles: [web]`、`policy: release` 且不为 `patchOnly` 的包，当前试点是 Mobile Workbench。该标志不启用未选择的包。仅当已安装、已启用、可移除且插件行正在运行时才允许更新；新旧来源须是同一 GitHub 仓库、同资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
+
+预览不连接 Host。应用时，本机 RPC 客户端按 `DSH_SERVICE`（默认 `dsh-web.service`）查找当前 user service，核实其 Home 后从本次启动日志取得回环登录地址。非 systemd 或日志不可用时，可通过进程环境 `DSH_HOT_URL` 显式提供该实例的完整带令牌回环启动 URL；此时由操作者核对实例，不要将地址写进仓库、命令参数或日志。认证失败、服务不可用或 RPC 结果未知时停止，先核对当前状态再重试。
+
+安装前检查来源、版本、激活状态和清单中的精确兼容授权。Hook 调用 Plugin Manager 卸载再安装，安装失败时尝试恢复原 URL；`restored` 表示本次更新失败但原插件已恢复，`restore-failed` 表示恢复未确认。`restart-required` 不是热更新成功。每次成功都回读插件行和版本，整批结束后重跑 doctor；多包串行，失败不回退先前已完成的包。doctor 核对磁盘安装，不代替浏览器验收。
+
+#### 已知项：pnpm 跨主版本升级时复验安装与回滚
+
+安装布局由 pnpm 切换，dsh-config 不自行搬移依赖。pnpm 11.24.0 在临时小项目中通过了无交互终端（TTY）的 `isolated → hoisted → isolated` 连续安装测试。这只验证了该版本的布局切换，不代表完整 Web profile 的回滚已验证，也不能推断下一主版本行为相同。
+
+升级 pnpm 主版本（如 11 → 12）前，在隔离副本中用目标版本复验：
+
+1. 从已有 `isolated` 安装开始，按正式部署的参数和非交互环境切到 `hoisted`，再按回滚流程恢复原配置并重装。两次都应无需人工确认；若出现 `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`，先暂停升级，核对新版的目录重建确认规则。
+2. 每次安装后核对 `node_modules/.modules.yaml` 的 `nodeLinker` 和插件实际解析入口。切到 `hoisted` 后，验证同一 Host 上已打开的页面能加载新版插件，不能只看安装退出码或 doctor。
+
 ### 精确兼容豁免
 
 已完成成品行为验证的精确组合记录在共用清单的 `verifiedCompatibility` 中，格式为 `package@exactVersion: [exactRuntimeVersion]`。授权 `update --apply` 时，入口先核对安装的目标版本、来源及 built entry；仅当剩余问题全部是已记录组合的兼容拒绝，才通过官方公开 API 写入对应 profile 的精确豁免，再运行 doctor 后应用配置。默认 preview 和 doctor 仍只读，未知组合或安装问题仍阻塞，不自动接受其他 fork／版本。

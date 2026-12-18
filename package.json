@@ -18,6 +18,7 @@
     "check:plugins": "node scripts/check-plugin-builds.mjs"
   },
   "dependencies": {
+    "semver": "7.7.3",
     "yaml": "2.8.1"
   },
   "devDependencies": {
