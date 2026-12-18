@@ -322,6 +322,11 @@ export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/de
   return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? [])])];
 }
 
+// Retire stale web patch inserts while keeping unrelated private and UI-owned rows.
+export function webRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
+  return [...new Set([...(shared.rowOps?.web?.retire ?? []), ...(machine.rowOps?.web?.retire ?? [])])];
+}
+
 const agentsMdTemplate = 'AGENTS.md.njk';
 
 export function renderAgentsMd(machine) {
@@ -364,7 +369,7 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
   const homeRetire = homeRetiredRows(machine, shared);
   const rendered = {
     home: dropRows(applyPresetRowOverrides(templates.render('home.patch.yml.njk', templateData), machine.overrides.presetRows), homeRetire),
-    web: dropRows(templates.render('web.patch.yml.njk', templateData), machine.rowOps?.web?.retire),
+    web: dropRows(templates.render('web.patch.yml.njk', templateData), webRetiredRows(machine, shared)),
     agentsMd: renderAgentsMd(machine),
     globalWorkspace: JSON.stringify(machine.installation.globalWorkspace, null, 2) + '\n',
     webPackage: JSON.stringify(machine.installation.webPackage, null, 2) + '\n',

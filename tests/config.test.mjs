@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { root, parseYaml, readYaml, validateMachine, validatePatch, renderMachine, resolveDependencyTargets, parseCommandArguments, resolveMachineArgument, resolvesFromProfile, preserveLiveRows, homeRetiredRows } from '../scripts/lib.mjs';
+import { root, parseYaml, readYaml, validateMachine, validatePatch, renderMachine, resolveDependencyTargets, parseCommandArguments, resolveMachineArgument, resolvesFromProfile, preserveLiveRows, homeRetiredRows, webRetiredRows } from '../scripts/lib.mjs';
 
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-config-test-'));
@@ -272,6 +272,31 @@ test('workspace envrc loads from its bundle while retiring stale home inserts an
   const live = '- insert:\n' + ['workspace-envrc', 'workspace-envrc-integration', 'private-kept'].map(id => '    - { id: ' + id + ', name: fixture }').join('\n') + '\n';
   const result = preserveLiveRows(rendered.home, live, homeRetiredRows(machine));
   assert.deepEqual(result.retired, ['workspace-envrc', 'workspace-envrc-integration']);
+  assert.deepEqual(result.preserved, ['private-kept']);
+});
+
+test('shared web retire merges with machine retire and drops migrated bundle inserts from live patches', () => {
+  const machine = readYaml(example);
+  machine.rowOps = { web: { retire: ['machine-obsolete', 'better-sidebar'] } };
+  const merged = webRetiredRows(machine);
+  for (const id of ['better-sidebar', 'dsh-visualize', 'machine-obsolete']) {
+    assert.ok(merged.includes(id), 'Expected retired web row ' + id);
+  }
+  assert.equal(new Set(merged).size, merged.length, 'Expected deduplicated retired web ids');
+  const { rendered } = renderMachine(example, 'web-retire-migration', undefined, { stage: false });
+  const live = '- insert:\n' + ['better-sidebar', 'dsh-visualize', 'machine-obsolete', 'private-kept'].map(id => '    - { id: ' + id + ', name: fixture }').join('\n') + '\n';
+  const result = preserveLiveRows(rendered.web, live, merged);
+  assert.deepEqual(result.retired, ['better-sidebar', 'dsh-visualize', 'machine-obsolete']);
+  assert.deepEqual(result.preserved, ['private-kept']);
+});
+
+test('shared home retire drops legacy web-fetch-firecrawl from live patches without blocking unmigrated checks', () => {
+  const machine = readYaml(example);
+  assert.ok(homeRetiredRows(machine).includes('web-fetch-firecrawl'));
+  const { rendered } = renderMachine(example, 'firecrawl-retire-migration', undefined, { stage: false });
+  const live = '- insert:\n    - { id: web-fetch-firecrawl, name: "@firecrawl/dsh-firecrawl/fetch" }\n    - { id: private-kept, name: fixture }\n';
+  const result = preserveLiveRows(rendered.home, live, homeRetiredRows(machine));
+  assert.deepEqual(result.retired, ['web-fetch-firecrawl']);
   assert.deepEqual(result.preserved, ['private-kept']);
 });
 

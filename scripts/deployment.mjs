@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import YAML from 'yaml';
 import { summarizeFiles, summarizeAgentsMd, formatDoctor, validationMessage } from './report.mjs';
-import { root, readYaml, readDependencyCatalog, hotUpdateProfiles, resolveDependencyTargets, renderMachine, assertBundleMigration, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, planAgentsMd } from './lib.mjs';
+import { root, readYaml, readDependencyCatalog, hotUpdateProfiles, resolveDependencyTargets, renderMachine, assertBundleMigration, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, webRetiredRows, planAgentsMd } from './lib.mjs';
 import { resolveManagedHome } from './local-plugins.mjs';
 import { withCandidates } from './candidate-assets.mjs';
 import { planHotUpdate, applyHotBundles } from './hot-update.mjs';
@@ -351,7 +351,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   // so hand-edited and UI-owned rows survive an apply. retire ids are removed instead.
   const patches = [
     [deployment.homePatchPath ?? join(deployment.home, 'cordis.patch.yml'), rendered.home, homeRetiredRows(machine)],
-    [deployment.profiles.web.patchPath ?? join(dirname(deployment.profiles.web.packagePath), 'cordis.patch.yml'), rendered.web, machine.rowOps?.web?.retire ?? []],
+    [deployment.profiles.web.patchPath ?? join(dirname(deployment.profiles.web.packagePath), 'cordis.patch.yml'), rendered.web, webRetiredRows(machine)],
   ].map(([path, contents, retire]) => {
     const live = existsSync(path) ? readFileSync(path, 'utf8') : undefined;
     const { text, preserved, retired } = preserveLiveRows(contents, live, retire);
