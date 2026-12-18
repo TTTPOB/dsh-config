@@ -193,10 +193,35 @@ export function apply(ctx, config) {
   if (!Array.isArray(selected) || selected.some(pkg => typeof pkg !== 'string' || !pkg.trim())) {
     throw new TypeError('release-updater: expected an array of package names for this profile');
   }
+  const gatedList = config.gatedPackages ?? [];
+  if (!Array.isArray(gatedList) || gatedList.some(pkg => typeof pkg !== 'string' || !pkg.trim())) {
+    throw new TypeError('release-updater: expected gatedPackages to be an array of package names');
+  }
   const packages = new Set(selected);
+  const gatedPackages = new Set(gatedList);
   if (!packages.size) return;
   ctx.effect(() => {
     const manager = ctx.pluginManager;
+    const activeGates = new Map();
+    function installGate(pkg) {
+      if (activeGates.has(pkg)) return activeGates.get(pkg);
+      const disposers = [
+        // Prepend synchronously so the gate blocks before spill-policy and downstream listeners.
+        ctx.on('tools/pre-execute', async () => (
+          { kind: 'deny', reason: `Plugin ${pkg} is updating; retry this tool call.` }
+        ), { prepend: true }),
+        ctx.on('tools/post-execute', async () => (
+          { kind: 'block', feedback: [{ type: 'text', text: `Tool output withheld while ${pkg} is updating.` }] }
+        ), { prepend: true }),
+        ctx.on('agent/pre-step', async () => ({ kind: 'reject' }), { prepend: true }),
+      ];
+      const disposeGate = () => {
+        if (!activeGates.delete(pkg)) return;
+        for (const dispose of disposers.splice(0)) dispose();
+      };
+      activeGates.set(pkg, disposeGate);
+      return disposeGate;
+    }
     const native = {
       listBundles: manager.listBundles,
       listVersions: manager.listVersions,
@@ -281,20 +306,35 @@ export function apply(ctx, config) {
         const grant = await settled('enable', name, () => manager.setVersionExemption(`${name}@${to}`, exemptRuntime, true, true));
         if (grant.application !== 'applied') return refused(bundle, to, `Exact compatibility grant failed: ${outcome(grant)}`);
       }
+      const releaseGate = gatedPackages.has(name) ? installGate(name) : undefined;
+      const releaseIfActive = async (expectedSource, expectedVersion) => {
+        if (!releaseGate) return;
+        if (await active(await installed(name), expectedSource, expectedVersion).catch(() => false)) {
+          releaseGate();
+        }
+      };
       announce('removing');
       const removal = await remove();
-      if (removal.application !== 'applied') return { from, to, step: 'remove', result: removal };
+      if (removal.application !== 'applied') {
+        await releaseIfActive(source, from);
+        return { from, to, step: 'remove', result: removal };
+      }
       announce('installing');
       const result = await install(spec, to, { requestId, registry: registry === githubSource ? undefined : registry });
       const update = { from, to, step: 'install', result };
-      if (result.application !== 'failed' && result.application !== 'cancelled') return update;
+      if (result.application !== 'failed' && result.application !== 'cancelled') {
+        await releaseIfActive(spec, to);
+        return update;
+      }
       announce('restoring');
       // A failed activation leaves the new dependency installed. Always try the original even if cleanup fails.
       if (result.stage === 'enable') {
         const cleanup = await remove();
         if (cleanup.application !== 'applied') update.cleanup = cleanup;
       }
-      return { ...update, restore: await install(source, from) };
+      const restore = await install(source, from);
+      await releaseIfActive(source, from);
+      return { ...update, restore };
     }
     async function localUpdate(request, signal) {
       signal.throwIfAborted();
@@ -353,6 +393,7 @@ export function apply(ctx, config) {
       Object.defineProperty(manager, key, { configurable: true, writable: true, value });
     }
     return () => {
+      for (const disposeGate of [...activeGates.values()]) disposeGate();
       for (const [key, value] of Object.entries(hooks)) {
         if (Object.getOwnPropertyDescriptor(manager, key)?.value !== value) continue;
         if (previous[key]) Object.defineProperty(manager, key, previous[key]);

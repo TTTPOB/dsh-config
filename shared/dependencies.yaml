@@ -279,10 +279,14 @@ packages:
   - package: dsh-secret-redact
     scope: profile
     required: true
-    patchOnly: true
+    bundle: true
+    hotUpdate: true
+    hotUpdateProfiles:
+      - web
+    hotUpdateGate: true
     policy: release
-    version: 0.1.5
-    url: https://github.com/TTTPOB/dsh-secret-redact/releases/download/v0.1.5/dsh-secret-redact-0.1.5.tgz
+    version: 0.1.6
+    url: https://github.com/TTTPOB/dsh-secret-redact/releases/download/v0.1.6/dsh-secret-redact-0.1.6.tgz
   - package: dsh-workspace-envrc
     scope: profile
     profiles: [web]

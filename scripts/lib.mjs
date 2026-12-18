@@ -375,8 +375,10 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
     webPackage: JSON.stringify(machine.installation.webPackage, null, 2) + '\n',
   };
   const profiles = hotUpdateProfiles(catalog);
+  const gatedPackages = hotUpdateGatedPackages(catalog);
   if (Object.keys(profiles).length) shared.localPlugins.push({
-    id: 'release-updater', module: 'release-updater.mjs', config: { profiles },
+    id: 'release-updater', module: 'release-updater.mjs',
+    config: { profiles, ...(gatedPackages.length ? { gatedPackages } : {}) },
   });
   const localPlugins = planLocalPlugins(resolveLocalPlugins(shared.localPlugins, machine, { home: deploymentHome }));
   if (localPlugins.length) {
@@ -410,10 +412,15 @@ export function hotUpdateProfiles(catalog) {
   const profiles = Object.create(null);
   for (const item of catalog.packages) {
     if (!item.hotUpdate) continue;
-    assert.ok(Array.isArray(item.profiles) && item.profiles.length, 'Hot Release bundles require explicit profiles');
-    for (const profile of new Set(item.profiles)) (profiles[profile] ??= []).push(item.package);
+    const list = item.hotUpdateProfiles ?? item.profiles;
+    assert.ok(Array.isArray(list) && list.length, 'Hot Release bundles require explicit profiles');
+    for (const profile of new Set(list)) (profiles[profile] ??= []).push(item.package);
   }
   return profiles;
+}
+
+export function hotUpdateGatedPackages(catalog) {
+  return [...new Set(catalog.packages.filter(item => item.hotUpdate && item.hotUpdateGate).map(item => item.package))];
 }
 
 export function readDependencyCatalog() {
@@ -447,6 +454,11 @@ export function readDependencyCatalog() {
     if (item.policy === 'release' && !item.url) assert.equal(typeof item.reason, 'string', 'Missing asset reason required');
     for (const flag of ['required', 'resetSelectors', 'bundle']) if (item[flag] !== undefined) assert.equal(typeof item[flag], 'boolean', `Invalid dependency flag: ${flag}`);
     if (item.profiles !== undefined) assert.ok(Array.isArray(item.profiles) && item.profiles.every(p => typeof p === 'string' && /^[a-zA-Z0-9_-]+$/.test(p)), 'Invalid profiles');
+    if (item.hotUpdateProfiles !== undefined) assert.ok(Array.isArray(item.hotUpdateProfiles) && item.hotUpdateProfiles.every(p => typeof p === 'string' && /^[a-zA-Z0-9_-]+$/.test(p)), 'Invalid hotUpdateProfiles');
+    if (item.hotUpdateGate !== undefined) {
+      assert.equal(typeof item.hotUpdateGate, 'boolean', 'Invalid hotUpdateGate flag');
+      if (item.hotUpdateGate) assert.ok(item.hotUpdate, 'Hot update gate requires hotUpdate');
+    }
   }
   hotUpdateProfiles(catalog);
   for (const [identity, runtimes] of Object.entries(catalog.verifiedCompatibility ?? {})) {

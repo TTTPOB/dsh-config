@@ -271,6 +271,39 @@ test('each selected profile gets its own request and every request carries the d
   assert.deepEqual(calls, selected.map(profile => [profile, runtimeVersion]));
 });
 
+test('hotUpdateProfiles limits hot updates and gating to selected profiles while keeping a shared bundle on others', async t => {
+  const { machinePath, name, from, version, source, options, prepared, addProfile } = hotFixture(t);
+  const targetUrl = options.catalog.packages[0].url;
+  prepared();
+  const headless = addProfile('headless');
+  prepared(headless);
+  const { home } = readYaml(machinePath).deployment;
+  options.catalog.packages[0] = {
+    package: name, scope: 'profile', required: true, bundle: true, policy: 'release',
+    version, url: targetUrl, hotUpdate: true, hotUpdateProfiles: ['web'], hotUpdateGate: true,
+  };
+  await updateMachine(machinePath, 'shared-cold', true, { ...options, hot: false, doctor: healthy, runStep: () => {} });
+  const webPath = readYaml(machinePath).deployment.profiles.web.packagePath;
+  const webManifest = readYaml(webPath);
+  const headlessManifest = readYaml(headless);
+  assert.ok(webManifest.dsh.profile.bundles.includes(name));
+  assert.ok(headlessManifest.dsh.profile.bundles.includes(name));
+  assert.equal(webManifest.dependencies[name], targetUrl);
+  assert.equal(headlessManifest.dependencies[name], targetUrl);
+  const homePatch = validatePatch(read(join(home, 'cordis.patch.yml')));
+  const hook = homePatch.find(row => row.entry.id === 'release-updater');
+  assert.deepEqual(hook.entry.config.profiles, { web: [name] });
+  assert.deepEqual(hook.entry.config.gatedPackages, [name]);
+  const redactOverride = homePatch.find(row => row.entry.id === 'secret-redact');
+  assert.equal(redactOverride.insert, undefined, 'home patch must override secret-redact instead of duplicating insert');
+  assert.ok(redactOverride.entry.config?.statistical?.minLength > 0);
+  // Confirm hot update targets only web even when headless is also behind.
+  writeJson(webPath, { ...webManifest, dependencies: { [name]: source } });
+  const plan = await updateMachine(machinePath, 'web-only-hot', false, options);
+  assert.deepEqual(plan.entries.filter(row => row.changed).map(row => [row.profile, row.action]), [['web', 'hot-bundle']]);
+  assert.ok(!plan.cold);
+});
+
 test('a mixed hot and cold package change refuses the entire batch', async t => {
   const { machinePath, options, prepared } = hotFixture(t);
   prepared();
