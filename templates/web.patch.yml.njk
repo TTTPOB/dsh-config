@@ -21,7 +21,10 @@
 - id: agent-preset-registry
   config:
     default: standard-ptc
-[% if providerQuotasYaml %]
+[% if quotaDisabled %]
+- id: dsh-credits
+  disabled: true
+[% elif providerQuotasYaml %]
 - id: dsh-credits
   config:
     showDock: true

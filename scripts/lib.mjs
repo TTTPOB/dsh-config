@@ -65,14 +65,18 @@ const QUOTA_WINDOWS = ['5h', '7d'];
 
 function quotaAccountLists(quota = {}) {
   assert.ok(quota && typeof quota === 'object' && !Array.isArray(quota), 'quota must be an object');
-  const { accounts = [], accountsByProvider = {} } = quota;
+  const { enabled, accounts = [], accountsByProvider = {} } = quota;
+  if (enabled !== undefined) assert.equal(typeof enabled, 'boolean', 'quota.enabled must be a boolean');
   assert.ok(Array.isArray(accounts), 'quota.accounts must be an array');
   assert.ok(accountsByProvider && typeof accountsByProvider === 'object' && !Array.isArray(accountsByProvider),
     'quota.accountsByProvider must map provider IDs to account lists');
+  if (enabled === false && (accounts.length || Object.keys(accountsByProvider).length)) {
+    throw new Error('quota.enabled: false cannot be combined with quota accounts');
+  }
   for (const [providerId, list] of Object.entries(accountsByProvider)) {
     assert.ok(Array.isArray(list) && list.length > 0, `quota.accountsByProvider.${providerId} must be a nonempty array`);
   }
-  return { accounts, accountsByProvider };
+  return { enabled, accounts, accountsByProvider };
 }
 
 function quotaMetrics(accounts, path) {
@@ -102,9 +106,9 @@ function quotaMetrics(accounts, path) {
 }
 
 function providerQuotas(quota, defaults, providers) {
-  const { accounts, accountsByProvider } = quotaAccountLists(quota);
+  const { enabled, accounts, accountsByProvider } = quotaAccountLists(quota);
   const overriddenIds = Object.keys(accountsByProvider);
-  if (!accounts.length && !overriddenIds.length) return;
+  if (enabled === false || (!accounts.length && !overriddenIds.length)) return;
   // dsh-credits shows only the binding of the current model's provider, so each listed provider gets its own binding.
   const selected = quota.provider ?? defaults.provider;
   const providerIds = Array.isArray(selected) ? selected : [selected];
@@ -395,7 +399,7 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
   const providers = resolveProviders(readYaml(join(root, 'shared/providers.yaml')).providers, machine.providers);
   const quotas = providerQuotas(machine.quota, shared.defaults.quota, providers);
   const templateData = { shared, machine, webDisabled: webDisabled(machine), providersYaml: indentYaml(providers, 6),
-    providerQuotasYaml: quotas && indentYaml(quotas, 6) };
+    quotaDisabled: machine.quota?.enabled === false, providerQuotasYaml: quotas && indentYaml(quotas, 6) };
   const homeRetire = homeRetiredRows(machine, shared);
   const rendered = {
     home: dropRows(applyPresetRowOverrides(templates.render('home.patch.yml.njk', templateData), machine.overrides.presetRows), homeRetire),
@@ -508,8 +512,9 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
   const globalWorkspace = structuredClone(installation?.globalWorkspace ?? snapshot('global-workspace.yaml', { packages: ['.'] }));
   const profiles = structuredClone({ web: installation?.webPackage ?? snapshot('web.package.json', { private: true }), ...installation?.profiles });
   const credits = 'dsh-credits';
-  const { accounts, accountsByProvider } = quotaAccountLists(quota);
-  const enableCredits = accounts.length > 0 || Object.keys(accountsByProvider).length > 0;
+  const { enabled: quotaEnabled, accounts, accountsByProvider } = quotaAccountLists(quota);
+  const disableCredits = quotaEnabled === false;
+  const enableCredits = !disableCredits && (accounts.length > 0 || Object.keys(accountsByProvider).length > 0);
   const packages = catalog.packages.filter(item => item.package !== credits || enableCredits);
   if (enableCredits && packages.some(item => item.package === credits)) {
     profiles.web.dependencies ??= {};
@@ -619,7 +624,7 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
     const bundles = manifest.dsh?.profile?.bundles;
     if (bundles) {
       const retired = new Set(catalog.retiredProfileDependencies ?? []);
-      const selected = bundles.filter(name => !patchOnly.has(name) && !retired.has(name));
+      const selected = bundles.filter(name => !patchOnly.has(name) && !retired.has(name) && !(disableCredits && name === credits));
       for (const item of additions) {
         if (!selected.includes(item.package)) selected.push(item.package);
       }

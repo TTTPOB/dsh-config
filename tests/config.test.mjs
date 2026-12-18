@@ -97,6 +97,40 @@ test('omitted or empty quota does not generate or replace credits config', t => 
   assert.ok(webPackage.dsh.profile.bundles.includes('dsh-credits'));
 });
 
+test('explicit quota.enabled false transitions credits from enabled to disabled', t => {
+  const catalog = readYaml(join(root, 'shared/dependencies.yaml'));
+  const credits = catalog.packages.find(item => item.package === 'dsh-credits');
+  credits.url = 'https://example.invalid/quota-fixture.tgz';
+  const dir = fixture(t);
+  const path = join(dir, 'machine.yaml');
+  const machine = readYaml(join(root, 'examples/server-machine.yaml'));
+  machine.providers.set['klaude-cl'] = { baseURL: 'https://llm.example.invalid/v1', apiKeyEnv: 'MOCK_LLM_KEY' };
+  machine.installation = { webPackage: { dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } } };
+  writeFileSync(path, JSON.stringify(machine));
+  const enabled = renderMachine(path, 'credits-enabled', catalog, { stage: false }).rendered;
+  const enabledWebPkg = JSON.parse(enabled.webPackage);
+  assert.ok(enabledWebPkg.dsh.profile.bundles.includes('dsh-credits'));
+  assert.ok(validatePatch(enabled.web).some(({ entry }) => entry.id === 'dsh-credits' && entry.config?.providerQuotas?.length));
+
+  machine.quota = { enabled: false };
+  machine.installation = { webPackage: enabledWebPkg };
+  writeFileSync(path, JSON.stringify(machine));
+  const disabled = renderMachine(path, 'credits-disabled', catalog, { stage: false }).rendered;
+  const disabledWebPkg = JSON.parse(disabled.webPackage);
+  assert.ok(!disabledWebPkg.dsh.profile.bundles.includes('dsh-credits'));
+  const merged = preserveLiveRows(disabled.web, enabled.web, [], bundledPackages(catalog));
+  const creditRows = validatePatch(merged.text).filter(({ entry }) => entry.id === 'dsh-credits');
+  assert.deepEqual(creditRows, [{ operation: 'patch', entry: { id: 'dsh-credits', disabled: true } }]);
+  assert.equal(preserveLiveRows(disabled.web, merged.text, [], bundledPackages(catalog)).text, merged.text);
+
+  machine.quota = { enabled: false, accounts: [{ id: '12', label: 'A' }] };
+  writeFileSync(path, JSON.stringify(machine));
+  assert.throws(() => renderMachine(path, 'credits-conflict', catalog, { stage: false }), /cannot be combined/);
+  machine.quota = { enabled: 'no' };
+  writeFileSync(path, JSON.stringify(machine));
+  assert.throws(() => renderMachine(path, 'credits-bad-type', catalog, { stage: false }), /boolean/);
+});
+
 test('B-only quota uses the selected provider and accepts a private URL override', t => {
   const { rows } = renderQuotaFixture(t, machine => {
     machine.quota.provider = 'klaude-openai';

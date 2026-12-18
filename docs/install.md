@@ -72,7 +72,7 @@ quota:
 
 有选中账户的机器仅在 Web profile 安装依赖清单中的精确 GitHub Release 资产 `dsh-credits`，通过自身 bundle 挂载并支持 Release 热更新，共用 Web patch 以 `- id: dsh-credits` 覆盖机器专属账户与展示配置。每个选中账户默认生成 `<label> 5h` 和 `<label> 7d`，`windows` 可只选其中一部分，例如上游不再设 5h 限额的账户写 `windows: [7d]`；服务返回 `null` 的窗口不会被插件计作 0。可用[共用账户示例](<../examples/server-machine.yaml>)和[按 provider 指定账户的示例](<../examples/provider-quota-machine.yaml>)验证结构：`pnpm check examples/provider-quota-machine.yaml`。填写私有参数后，先运行 `pnpm check --machine <name>`，再按正常维护流程部署并验收。
 
-省略 `quota`，或让 `accounts` 和 `accountsByProvider` 都为空，就不生成额度配置，也不接管已存在的插件配置。如果这台机器曾经部署本仓库生成的额度行，要撤下该行需同时在 `rowOps.web.retire` 加入 `dsh-credits`，避免保守合并继续保留旧行；重新启用前先移除该 retire 项。
+省略 `quota`，或让 `accounts` 和 `accountsByProvider` 都为空，就不生成额度配置，也不接管或改动用户自管的 `dsh-credits` 包、bundle 选择与覆盖行。如果这台机器曾经启用 `dsh-credits` bundle，要显式关闭须设置 `quota: { enabled: false }`（不能同时填写账户）：这会从 Web profile 的 `dsh.profile.bundles` 取消选择 `dsh-credits`，并在 Web patch 写入 `- id: dsh-credits` 的 `disabled: true` 覆盖以替换旧额度行（不要只 `retire` 覆盖行，否则 bundle 仍会按默认配置运行）。重新启用时移除 `enabled: false` 并填写账户即可。
 
 ### 本地 ESM 插件
 
