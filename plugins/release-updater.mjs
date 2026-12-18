@@ -1,7 +1,6 @@
 import { realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { createRequire } from 'node:module';
-import childProcess from 'node:child_process';
 
 export const name = 'release-updater';
 export const inject = ['pluginManager'];
@@ -35,30 +34,40 @@ export function releaseTarget(source, spec, version) {
     && target.version === version && semver.gt(version, current.version);
 }
 
-// Keep GitHub's API response out of the installation path. gh handles authentication and pagination.
+// Keep the authorization header on api.github.com, including on subsequent pages.
 async function githubReleases(bundle, signal) {
   const { repo } = release(bundle.source);
-  const query = `.[] | select(.draft == false) | [.tag_name, .published_at, .prerelease,
-    [.assets[] | select(.state == "uploaded") | .browser_download_url]] | @json`;
-  let output;
-  try {
-    const args = ['api', '--hostname', 'github.com', '--paginate', `repos/${repo}/releases?per_page=100`, '--jq', query];
-    output = await new Promise((resolve, reject) => {
-      childProcess.execFile('gh', args, { signal, timeout: 20000, encoding: 'utf8' },
-        (error, stdout) => error ? reject(error) : resolve(stdout.trim()));
-    });
-  } catch (error) {
-    // Do not forward gh's stderr or credentials through the RPC.
-    if (signal?.aborted) throw new Error('GitHub Release check cancelled');
-    throw new Error(error.code === 'ENOENT' ? 'GitHub CLI (gh) not found on Host' : `Cannot read GitHub Releases for ${repo}; check gh auth status and network`);
-  }
+  const headers = { Accept: 'application/vnd.github+json' };
+  const token = process.env.DSH_RELEASE_GITHUB_TOKEN?.trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const timeout = AbortSignal.timeout(20000);
+  const options = { headers, redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
   const releases = [];
-  for (const line of output ? output.split('\n') : []) {
-    const [tag, publishedAt, preview, assets] = JSON.parse(line);
-    if (!tag.startsWith('v')) continue;
-    const version = tag.slice(1);
-    const spec = assets.find(url => releaseTarget(bundle.source, url, version));
-    if (spec) releases.push({ version, spec, publishedAt, prerelease: preview || !!semver.prerelease(version) });
+  for (let page = 1; ; page++) {
+    const url = `https://api.github.com/repos/${repo}/releases?per_page=100&page=${page}`;
+    const response = await fetch(url, options).catch(() => {
+      if (signal?.aborted) throw new Error('GitHub Release check cancelled');
+      if (timeout.aborted) throw new Error('GitHub Release check timed out');
+      throw new Error(`Cannot reach GitHub Releases for ${repo}`);
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (response.status === 429 || (response.status === 403 && response.headers.get('x-ratelimit-remaining') === '0')) {
+        throw new Error(`GitHub API rate limit reached; retry later${token ? '' : ' or set DSH_RELEASE_GITHUB_TOKEN on the Host'}`);
+      }
+      if (response.status === 401) throw new Error('GitHub authentication failed; check DSH_RELEASE_GITHUB_TOKEN on the Host');
+      throw new Error(`Cannot read GitHub Releases for ${repo} (HTTP ${response.status})`);
+    }
+    const rows = await response.json().catch(() => null);
+    if (!Array.isArray(rows)) throw new Error('Invalid GitHub Releases response');
+    for (const row of rows) {
+      if (row?.draft !== false || !row.tag_name?.startsWith('v') || !Array.isArray(row.assets)) continue;
+      const version = row.tag_name.slice(1);
+      const asset = row.assets.find(item => item.state === 'uploaded' && releaseTarget(bundle.source, item.browser_download_url, version));
+      if (asset) releases.push({ version, spec: asset.browser_download_url, publishedAt: row.published_at,
+        prerelease: row.prerelease || !!semver.prerelease(version) });
+    }
+    if (!response.headers.get('link')?.includes('rel="next"')) break;
   }
   return releases.sort((a, b) => semver.rcompare(a.version, b.version));
 }

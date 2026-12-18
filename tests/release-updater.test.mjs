@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import childProcess from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -57,21 +56,32 @@ function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, c
   return { manager, calls, progress, dispose, native };
 }
 
-function github(t, rows) {
-  return t.mock.method(childProcess, 'execFile', (command, args, options, done) => {
-    if (rows instanceof Error) return done(rows);
-    done(null, rows.map(row => JSON.stringify(row)).join('\n'));
+function github(t, rows, token) {
+  const key = 'DSH_RELEASE_GITHUB_TOKEN';
+  const previous = process.env[key];
+  const set = value => { if (value === undefined) delete process.env[key]; else process.env[key] = value; };
+  set(token);
+  t.after(() => set(previous));
+  return t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (rows instanceof Error) throw rows;
+    return typeof rows === 'function' ? rows(url, options) : Response.json(rows);
   });
 }
 
-const published = (version, ...urls) => [`v${version}`, '2026-10-01T00:00:00Z', false, urls.length ? urls : [asset(version)]];
+const published = (version, ...urls) => ({
+  tag_name: `v${version}`, published_at: '2026-10-01T00:00:00Z', prerelease: false, draft: false,
+  assets: (urls.length ? urls : [asset(version)]).map(browser_download_url => ({ state: 'uploaded', browser_download_url })),
+});
 
 test('GUI lists only newer artifacts of the installed repository and passes a confirmed asset to native install', async t => {
   const rows = [published(from), published(to), published('1.0.2'), published('1.0.10'),
     published('2.0.0', asset('2.0.0').replace('example-demo-', 'other-')),
     published('3.0.0', asset('3.0.0').replace('/org/', '/another/')),
     published('4.0.0', asset('5.0.0')), published('6.0.0', 'SHA256SUMS')];
-  rows[2][2] = true;
+  rows[2].prerelease = true;
+  const unfinished = published('7.0.0');
+  unfinished.assets[0].state = 'starter';
+  rows.push(unfinished, { ...published('8.0.0'), draft: true });
   const gh = github(t, rows);
   const { manager, calls, dispose } = fixture();
   const [bundle] = await manager.listBundles({});
@@ -83,10 +93,10 @@ test('GUI lists only newer artifacts of the installed repository and passes a co
   assert.equal(list.status, 'listed');
   assert.equal(list.installed, from);
   assert.deepEqual(list.versions.map(v => [v.version, v.prerelease]), [['1.0.10', false], ['1.0.2', true], [to, true]]);
-  const [command, args, options] = gh.mock.calls[0].arguments;
-  assert.equal(command, 'gh');
-  assert.ok(args.includes('repos/org/demo/releases?per_page=100'));
-  assert.equal(options.signal, signal);
+  const [url, options] = gh.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.github.com/repos/org/demo/releases?per_page=100&page=1');
+  assert.equal(new Headers(options.headers).has('authorization'), false);
+  assert.equal(options.signal.aborted, false);
   const answer = await manager.updateBundle(pkg, to, { registry: list.registry, requestId: 'gui' });
   assert.equal(answer.result.application, 'applied');
   assert.deepEqual(calls.map(([op, value]) => [op, value]), [['remove', pkg], ['install', spec]]);
@@ -94,6 +104,33 @@ test('GUI lists only newer artifacts of the installed repository and passes a co
   dispose();
   assert.equal((await manager.listBundles())[0].update, undefined);
   assert.equal((await manager.listVersions(pkg)).native, true);
+});
+
+test('optional token authenticates only fixed GitHub API pages and never enters the wire result', async t => {
+  const token = 'fixture-only';
+  const api = github(t, url => new URL(url).searchParams.get('page') === '1'
+    ? Response.json([published(to)], { headers: { Link: '<https://other.example/page>; rel="next"' } })
+    : Response.json([published('1.0.0')]), token);
+  const list = await fixture().manager.listVersions(pkg);
+  assert.deepEqual(list.versions.map(v => v.version), ['1.0.0', to]);
+  assert.equal(JSON.stringify(list).includes(token), false);
+  for (const { arguments: [url, options] } of api.mock.calls) {
+    assert.equal(new URL(url).origin, 'https://api.github.com');
+    assert.equal(options.redirect, 'error');
+    assert.equal(new Headers(options.headers).get('authorization'), `Bearer ${token}`);
+  }
+});
+
+test('rate limits and invalid credentials give actionable errors before removal without relaying response bodies', async t => {
+  const statuses = [403, 401];
+  github(t, () => new Response('private response', { status: statuses.shift(), headers: { 'x-ratelimit-remaining': '0' } }));
+  const { manager, calls } = fixture();
+  const list = await manager.listVersions(pkg);
+  assert.match(list.reason, /rate limit.*DSH_RELEASE_GITHUB_TOKEN/);
+  const failure = await manager.updateBundle(pkg, to, { registry: null });
+  assert.match(failure.result.error.diagnostic, /authentication failed/);
+  assert.equal(JSON.stringify([list, failure]).includes('private response'), false);
+  assert.deepEqual(calls, []);
 });
 
 test('GUI confirmation rechecks a vanished asset before removal', async t => {
@@ -108,11 +145,12 @@ test('GUI confirmation rechecks a vanished asset before removal', async t => {
   assert.deepEqual(calls, []);
 });
 
-test('discovery failure is contained; explicit CLI updates and unmanaged packages never require gh', async t => {
+test('discovery failure is contained; explicit CLI updates and unmanaged packages never query GitHub', async t => {
   const gh = github(t, new Error('private stderr'));
   const { manager, calls } = fixture();
   const list = await manager.listVersions(pkg);
   assert.equal(list.status, 'refused');
+  assert.match(list.reason, /Cannot reach GitHub Releases/);
   assert.doesNotMatch(list.reason, /private stderr/);
   const failure = await manager.updateBundle(pkg, to, { registry: null });
   assert.equal(failure.step, 'check');

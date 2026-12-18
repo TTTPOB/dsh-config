@@ -219,7 +219,9 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
 #### 从 Web 插件页手动更新
 
-日常仍用配置清单。偶尔想试新版时，打开「插件」，选择已启用的试点组合包，在版本列表中检查更新、选版本并确认。前提是已完成上面的冷安装，且 **运行 Web Host 的用户** 能在服务环境中执行 `gh api` 访问 GitHub；浏览器所在的电脑不需要安装 `gh`。检查失败时先在 Host 上核对 `gh auth status` 和网络。`dsh-config` 指定精确 URL 的更新不调用 `gh`。
+完成首次冷安装后，打开「插件」，选择已启用的试点组合包，在版本列表中检查更新、选版本并确认。Web Host 直接请求 GitHub REST API，默认匿名，不依赖 GitHub CLI 或其登录状态。`dsh-config` 传入精确 URL 时不查询版本列表。
+
+若遇到匿名限流，可以等配额恢复，或在 **Web Host 进程的环境** 中设置 `DSH_RELEASE_GITHUB_TOKEN`（只需读取目标仓库 Releases 的权限）。使用 systemd 时，通过服务的私有 `EnvironmentFile` 注入，在下次启动时生效；不要把 token 写进清单、patch 或仓库。令牌只用于向 `api.github.com` 查询版本，不参与 pnpm 下载；私有制品下载鉴权不在此功能范围内。
 
 插件页沿用原生版本选择器，实际来源仍为 GitHub Release。列表过滤草稿、不匹配的制品及不高于当前版本的发布；GitHub 预发布和带 SemVer 预发布后缀的版本都归入预发布。确认时重新查询，目标消失或查询失败不会卸载现用版本。列表仅按资产名匹配，不预下载验证兼容性；实际安装由 Plugin Manager 校验包名、版本、Bundle 和兼容性，失败尝试恢复旧包。需要新构建脚本批准的包不走这条路径。
 
