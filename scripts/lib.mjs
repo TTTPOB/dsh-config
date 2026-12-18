@@ -334,9 +334,22 @@ export function planAgentsMd(home, contents) {
   return { path: join(home, 'AGENTS.md'), source: join(root, 'templates', agentsMdTemplate), kind: 'configuration', contents };
 }
 
+export function assertBundleMigration(machine, catalog) {
+  const bundled = catalog.packages.some(item => item.package === '@firecrawl/dsh-firecrawl' && item.bundle && !item.patchOnly);
+  if (!bundled) return;
+  for (const layer of ['homePrivate', 'webPrivate']) {
+    for (const { operation, entry } of flattenPatch(machine[layer])) {
+      if (operation === 'insert' && /^@firecrawl\/dsh-firecrawl(?:\/(?:fetch|bundle))?$/.test(String(entry.name ?? ''))) {
+        throw new Error(`Legacy Firecrawl insert "${entry.id}" (${entry.name}) in ${layer} conflicts with the @firecrawl/dsh-firecrawl bundle; replace it with an override for id: firecrawl (see docs/install.md).`);
+      }
+    }
+  }
+}
+
 export function renderMachine(machinePath, label, catalog = readDependencyCatalog(), { stage = true, generatedDir, deploymentHome } = {}) {
   assert.match(label, /^[a-zA-Z0-9_-]+$/, 'Invalid output label');
   const machine = validateMachine(readYaml(machinePath));
+  assertBundleMigration(machine, catalog);
   const targets = resolveDependencyTargets(join(dirname(machinePath), 'snapshot'), machine.installation, catalog, machine.features, machine.quota);
   machine.installation = { globalWorkspace: targets.globalWorkspace, webPackage: targets.profiles.web };
   const output = join(generatedDir ?? join(root, 'generated'), label);

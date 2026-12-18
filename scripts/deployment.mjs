@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import YAML from 'yaml';
 import { summarizeFiles, summarizeAgentsMd, formatDoctor, validationMessage } from './report.mjs';
-import { root, readYaml, readDependencyCatalog, hotUpdateProfiles, resolveDependencyTargets, renderMachine, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, planAgentsMd } from './lib.mjs';
+import { root, readYaml, readDependencyCatalog, hotUpdateProfiles, resolveDependencyTargets, renderMachine, assertBundleMigration, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, planAgentsMd } from './lib.mjs';
 import { resolveManagedHome } from './local-plugins.mjs';
 import { withCandidates } from './candidate-assets.mjs';
 import { planHotUpdate, applyHotBundles } from './hot-update.mjs';
@@ -282,6 +282,7 @@ async function updateHot(machine, targets, catalog, preview, bundles, label, dep
 export async function updateMachine(machinePath, label, apply = false, dependencies = {}) {
   const machine = readYaml(machinePath);
   const catalog = dependencies.catalog ?? readDependencyCatalog();
+  assertBundleMigration(machine, catalog);
   if (apply && catalog.packages.some(item => item.policy === 'local-candidate')) {
     throw new Error('Local candidates cannot be applied to an installation');
   }

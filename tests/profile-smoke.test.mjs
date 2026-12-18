@@ -4,7 +4,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { root, readDependencyCatalog, readYaml, renderMachine, validatePatch, webDisabled, withoutExternalPrivateRows } from '../scripts/lib.mjs';
+import { assertBundleMigration, root, readDependencyCatalog, readYaml, renderMachine, validatePatch, webDisabled, withoutExternalPrivateRows } from '../scripts/lib.mjs';
 import { isolatedTest } from '../scripts/deployment.mjs';
 import { smokeFailure, smokeProviders, verifyToolCatalog, verifyDumpConfiguration, verifyPromptRendering } from '../scripts/profile-smoke-checks.mjs';
 import { runProfileSmoke, launchHost, runSmokeCommand, openSmokePage } from '../scripts/profile-smoke.mjs';
@@ -150,6 +150,24 @@ test('prompt rendering failures name the preset that would fail its first model 
   assert.throws(() => verifyPromptRendering('standard-ptc', () => { throw new Error('unknown prompt variable "cwd"'); }),
     /standard-ptc: system prompt rendering failed: unknown prompt variable "cwd"/);
   assert.throws(() => verifyPromptRendering('standard-ptc', () => ({ prompt: '', context: '' })), /empty/);
+});
+
+test('bundle migration guard rejects legacy Firecrawl insert rows and accepts id: firecrawl overrides', () => {
+  const bundled = { packages: [{ package: '@firecrawl/dsh-firecrawl', bundle: true }] };
+  const patchOnly = { packages: [{ package: '@firecrawl/dsh-firecrawl', bundle: true, patchOnly: true }] };
+  const legacy = {
+    homePrivate: '- insert:\n    - id: web-fetch-firecrawl\n      name: "@firecrawl/dsh-firecrawl/fetch"\n      config:\n        apiKey: "<REDACTED>"\n',
+    webPrivate: '- insert: []\n',
+  };
+  assert.throws(() => assertBundleMigration(legacy, bundled), /Legacy Firecrawl insert.*id: firecrawl/);
+  assert.doesNotThrow(() => assertBundleMigration(legacy, patchOnly));
+  const legacyWeb = { homePrivate: '- insert: []\n', webPrivate: legacy.homePrivate };
+  assert.throws(() => assertBundleMigration(legacyWeb, bundled), /webPrivate/);
+  const migrated = {
+    homePrivate: '- id: firecrawl\n  config:\n    search: { enabled: false }\n    fetch: { enabled: true, apiKey: "<REDACTED>" }\n',
+    webPrivate: '- insert: []\n',
+  };
+  assert.doesNotThrow(() => assertBundleMigration(migrated, bundled));
 });
 
 test('private smoke rows remain appendable when every private row is external', () => {
