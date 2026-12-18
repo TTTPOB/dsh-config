@@ -324,7 +324,7 @@ test('rejects unsupported tags and malformed YAML', () => {
 test('rejects incomplete machine config', () => {
   assert.throws(() => validateMachine({ schemaVersion: 1 }));
   const machine = readYaml(example);
-  delete machine.features.sessionTools;
+  delete machine.features.promptOverlay;
   assert.throws(() => validateMachine(machine));
   for (const subagentDefault of [undefined, { provider: 'p' }, { provider: 'p', model: 'm', reasoningEffort: '' }]) {
     assert.throws(() => validateMachine({ ...readYaml(example), subagentDefault }), /subagentDefault/);
@@ -388,7 +388,6 @@ test('enabled optional features render valid configuration', t => {
     promptFile: join(directory, 'extra.md'),
     identityFile: join(directory, 'identity.md'),
   };
-  machine.features.sessionTools = true;
   const path = join(directory, 'prompt-machine.yaml');
   writeFileSync(path, JSON.stringify(machine), { mode: 0o600 });
   const { rendered } = renderMachine(path, 'test-prompt-preset', undefined, { generatedDir: directory });
@@ -403,13 +402,11 @@ test('active context is optional and independent of history tools', () => {
   machine.features.activeContext = 'yes';
   assert.throws(() => validateMachine(machine), /activeContext/);
   machine.features.activeContext = true;
-  assert.equal(machine.features.sessionTools, false);
   assert.equal(validateMachine(machine), machine);
 });
 
 test('active context replaces Basic inside every declared preset and keeps the native policy', t => {
   const machine = readYaml(example);
-  machine.features.sessionTools = true;
   machine.features.activeContext = true;
   machine.features.promptOverlay = true;
   const directory = fixture(t);
@@ -600,12 +597,12 @@ test('check renders current input without requiring or creating staged patches',
   const generatedDir = join(directory, 'output');
   renderMachine(path, 'current-input', undefined, { stage: false, generatedDir });
   assert.ok(!existsSync(generatedDir));
-  machine.features.sessionTools = 'invalid-current-input';
+  machine.features.promptOverlay = 'invalid-current-input';
   writeFileSync(path, JSON.stringify(machine));
   const invalid = run();
   assert.equal(invalid.status, 1);
-  assert.match(invalid.stderr, /sessionTools/);
-  assert.ok(!invalid.stderr.includes(machine.features.sessionTools));
+  assert.match(invalid.stderr, /promptOverlay/);
+  assert.ok(!invalid.stderr.includes(machine.features.promptOverlay));
 });
 test('UI-owned configuration is never rendered, so live picks survive an apply', t => {
   const { rendered } = renderMachine(example, 'ui-owned', undefined, { generatedDir: fixture(t) });

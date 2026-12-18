@@ -65,7 +65,6 @@ test('rendered home patch overrides claude-image-recovery by id, drops session-t
   const dir = mkdtempSync(join(tmpdir(), 'dsh-p4-host-render-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const machine = readYaml(join(root, 'examples/workstation-machine.yaml'));
-  machine.features.sessionTools = true;
   machine.features.activeContext = false;
   machine.features.promptOverlay = false;
   const machinePath = join(dir, 'machine.yaml');

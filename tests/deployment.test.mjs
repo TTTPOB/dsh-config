@@ -57,7 +57,6 @@ function fixture(t) {
 
 test('live and offline previews select ACP from machine features without touching the target', async t => {
   const { machine, machinePath } = fixture(t);
-  machine.features.sessionTools = true;
   machine.features.activeContext = true;
   writeJson(machinePath, machine);
   const selected = { packages: [

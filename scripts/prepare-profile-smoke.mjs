@@ -45,7 +45,7 @@ mkdirSync(output, { recursive: true, mode: 0o700 });
 const machine = readYaml(join(root, 'examples/workstation-machine.yaml'));
 // Offline check/update need an explicit preview home; isolatedTest supplies its own temporary home.
 machine.deployment = { home: join(output, 'home') };
-machine.features = { sessionTools: true, activeContext: true, promptOverlay: true };
+machine.features = { activeContext: true, promptOverlay: true };
 machine.acp = { pressureDefault: { nudgeAtRatio: 0.70, resetBelowRatio: 0.65 }, pressureRoutes: [] };
 machine.promptSections = { modulePath: join(root, 'plugins/prompt-sections.mjs'),
   promptFile: join(output, 'smoke-prompt.md'), identityFile: join(output, 'smoke-identity.md') };

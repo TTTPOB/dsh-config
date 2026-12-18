@@ -253,7 +253,6 @@ cp prompts/DONT_READ_THIS_IF_YOU_ARE_AGENT*.md "$home/prompts/"
 
 ```yaml
 features:
-  sessionTools: true
   promptOverlay: true
   legacySessionQuery: false
 promptSections:

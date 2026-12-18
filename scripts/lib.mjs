@@ -138,7 +138,7 @@ function providerQuotas(quota, defaults, providers) {
 export function validateMachine(machine) {
   assert.equal(machine.schemaVersion, 1, 'Unsupported machine schema');
   if (machine.agentsMd !== undefined && typeof machine.agentsMd !== 'string') throw new Error('agentsMd must be a Markdown string');
-  for (const key of ['sessionTools', 'promptOverlay']) {
+  for (const key of ['promptOverlay']) {
     assert.equal(typeof machine.features?.[key], 'boolean', `Missing feature: ${key}`);
   }
   if (machine.features.activeContext !== undefined) assert.equal(typeof machine.features.activeContext, 'boolean', 'Invalid feature: activeContext');

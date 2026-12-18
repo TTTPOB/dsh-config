@@ -140,7 +140,7 @@ selector 可以是 preset 内递归唯一的 entry `id`，或从根开始、以 
 
 Team 模式在根会话中开启，同一树的普通子代理共享任务看板。日常请选择「日用」；`standard-ptc-team` 仅用于继续旧会话。使用 `list_subagent_models` 查询当前可用路由，再用 `subagent` 的 `provider`、`model` 和 `reasoning_effort` 参数逐次选模。
 
-可选 `acp.pressureDefault: { nudgeAtRatio: 0.70, resetBelowRatio: 0.65 }` 为未列出模型设置最大上下文比例阈值；`pressureRoutes` 保持精确路由绝对 token 覆盖。`features.activeContext: true` 选择 ACP，与 `features.sessionTools` 独立；未填写或为 false 时保留 Basic。见[公开 ACP 示例](<examples/active-context-machine.yaml>)和[ACP 配置与验收](<docs/install.md#active-context-pruningacp>)。
+可选 `acp.pressureDefault: { nudgeAtRatio: 0.70, resetBelowRatio: 0.65 }` 为未列出模型设置最大上下文比例阈值；`pressureRoutes` 保持精确路由绝对 token 覆盖。`features.activeContext: true` 选择 ACP；未填写或为 false 时保留 Basic。见[公开 ACP 示例](<examples/active-context-machine.yaml>)和[ACP 配置与验收](<docs/install.md#active-context-pruningacp>)。
 
 可选 `installation.globalWorkspace`／`installation.webPackage` 为离线命令提供安装输入。Live update 的依赖以本机当前安装为基线，共用清单覆盖受管项；仅写在 `machine.yaml` 里的非受管依赖不会被安装，声明不符会单独提示。受管 fork／个人插件选择精确 Release URL，明确允许的官方包、普通库与第三方插件保留精确 registry pin。缺精确资产会阻塞正式更新，不自动换版本或回退本地来源。
 
