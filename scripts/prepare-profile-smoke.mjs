@@ -64,12 +64,6 @@ if (privateMachine) {
   }
 }
 const noWeb = webDisabled(machine);
-if (noWeb) {
-  // MCP-only machines have no Web service. Do not mask the missing dependency
-  // with a test provider; the external MCP row itself is stripped above.
-  catalog.packages = catalog.packages.filter(item => item.package !== '@firecrawl/dsh-firecrawl');
-  assets.delete('@firecrawl/dsh-firecrawl');
-}
 const missing = catalog.packages.filter(item => item.policy === 'release' && !item.url && !assets.has(item.package));
 assert.equal(missing.length, 0, `Missing required smoke tarballs: ${missing.map(item => item.package).join(', ')}`);
 machine.installation = { globalWorkspace: { packages: ['.'] }, webPackage: { private: true,

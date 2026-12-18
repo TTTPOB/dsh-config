@@ -111,8 +111,11 @@ export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, 
   }
   if (webDisabled) {
     assert.ok(!entries.some(row => row.disabled !== true && (['web', 'web-fetch-http', 'web-search-deepseek', 'web-deepseek-api'].includes(row.id)
-      || row.name === '@firecrawl/dsh-firecrawl/fetch'
-      || (row.id === 'firecrawl' && (row.config?.search?.enabled === true || row.config?.fetch?.enabled === true)))), 'dump-config: MCP-only preset unexpectedly enables a Web backend');
+      || row.name === '@firecrawl/dsh-firecrawl/fetch')), 'dump-config: MCP-only preset unexpectedly enables a Web backend');
+    const firecrawl = entries.findLast(row => row.id === 'firecrawl');
+    assert.ok(firecrawl, 'dump-config: missing firecrawl row for MCP-only preset');
+    assert.equal(firecrawl.config?.search?.enabled, false, 'dump-config: MCP-only preset must set firecrawl.search.enabled to false');
+    assert.equal(firecrawl.config?.fetch?.enabled, false, 'dump-config: MCP-only preset must set firecrawl.fetch.enabled to false');
   }
   const runtime = entries.find(row => row.id === 'ptc-runtime');
   assert.equal(runtime?.name, '@deepseek-ai/dsh-ptc-runtime-node');

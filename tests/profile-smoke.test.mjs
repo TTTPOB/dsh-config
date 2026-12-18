@@ -246,12 +246,20 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   delete api.disabled;
   assert.throws(verify, /unexpectedly enables a Web backend/);
   api.disabled = true;
-  const fc = dump.findLast(row => row.id === 'firecrawl');
+  const fcIndex = dump.findLastIndex(row => row.id === 'firecrawl');
+  const fc = dump[fcIndex];
+  dump.splice(fcIndex, 1);
+  assert.throws(verify, /missing firecrawl row/);
+  dump.splice(fcIndex, 0, fc);
+  delete fc.config.fetch.enabled;
+  assert.throws(verify, /firecrawl\.fetch\.enabled to false/);
   fc.config.fetch.enabled = true;
-  assert.throws(verify, /unexpectedly enables a Web backend/);
+  assert.throws(verify, /firecrawl\.fetch\.enabled to false/);
   fc.config.fetch.enabled = false;
+  delete fc.config.search.enabled;
+  assert.throws(verify, /firecrawl\.search\.enabled to false/);
   fc.config.search.enabled = true;
-  assert.throws(verify, /unexpectedly enables a Web backend/);
+  assert.throws(verify, /firecrawl\.search\.enabled to false/);
   fc.config.search.enabled = false;
   for (const preset of presets) {
     const row = preset.config.plugins.find(row => row.id === 'tool-web');
