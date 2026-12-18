@@ -25,38 +25,17 @@ export function planHotUpdate(preview, catalog, deployment, targets) {
   return { bundles, cold };
 }
 
-async function activeBundle(rpc, name, source, version) {
-  const [bundle] = await rpc('listBundles', { options: { names: [name] } });
-  if (bundle?.name !== name || !bundle.enabled || bundle.error || !bundle.removable || bundle.source !== source
-    || bundle.version !== version || !bundle.rows.length) return false;
-  const plugins = await rpc('listPlugins', {});
-  return bundle.rows.every(row => plugins.some(plugin => plugin.entryId === row.entryId && plugin.fiberPhase === 'active'));
-}
-
-export async function applyHotBundles(bundles, deployment, before, catalog, rpc = createHotRpc({ home: deployment.home })) {
+export async function applyHotBundles(bundles, deployment, before, catalog, rpc = createHotRpc({ home: deployment.home, profile: 'web' })) {
   const results = [];
   for (const { name, version, target, currentSources } of bundles) {
     const from = before.checks.find(check => check.profile === 'web' && check.name === name)?.installedVersion;
-    if (!from || !await activeBundle(rpc, name, currentSources[0].source, from)) {
-      throw new Error(`${name}: current Web bundle is not active or differs from the installation`);
+    if (!from) throw new Error(`${name}: missing installed version`);
+    const request = { name, from, source: currentSources[0].source, spec: target, version };
+    if (catalog.verifiedCompatibility?.[`${name}@${version}`]?.includes(before.runtimeVersion)) {
+      request.exemptRuntime = before.runtimeVersion;
     }
-    const packageVersion = `${name}@${version}`;
-    if (catalog.verifiedCompatibility?.[packageVersion]?.includes(before.runtimeVersion)) {
-      const grant = await rpc('setVersionExemption', { packageVersion, runtimeVersion: before.runtimeVersion, enabled: true, acceptRisk: true });
-      if (grant.application !== 'applied') throw new Error(`${name}: exact compatibility grant failed`);
-    }
-    const { step, result, restore } = await rpc('updateBundle', { name, version, options: { spec: target } });
-    if (step === 'check' && result.error?.code === 'invalid-spec') {
-      throw new Error(`${name}: Release update not accepted; check the release-updater plugin, HMR and source version`);
-    }
-    const status = restore ? (restore.application === 'applied' && await activeBundle(rpc, name, currentSources[0].source, from)
-      ? 'restored' : 'restore-failed') : result.application;
-    if (status !== 'applied' || step !== 'install') {
-      throw new Error(`${name}: ${step} ${status} (${result.error?.code ?? result.restartReason ?? 'unknown'})`);
-    }
-    if (!await activeBundle(rpc, name, target, version)) throw new Error(`${name}: installed but activation not confirmed`);
+    results.push(await rpc(request));
     console.error(`[hot] ${name} ${from} → ${version} applied`);
-    results.push({ name, from, version, status });
   }
   return results;
 }

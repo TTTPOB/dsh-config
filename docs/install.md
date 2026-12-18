@@ -213,7 +213,7 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
 `hotUpdate: true` 仅限 `profiles: [web]`、`policy: release` 且不为 `patchOnly` 的包，当前试点是 Mobile Workbench。该标志不启用未选择的包。仅当已安装、已启用、可移除且插件行正在运行时才允许更新；新旧来源须是同一 GitHub 仓库、同资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
 
-预览不连接 Host。应用时，本机 RPC 客户端按 `DSH_SERVICE`（默认 `dsh-web.service`）查找当前 user service，核实其 Home 后从本次启动日志取得回环登录地址。非 systemd 或日志不可用时，可通过进程环境 `DSH_HOT_URL` 显式提供该实例的完整带令牌回环启动 URL；此时由操作者核对实例，不要将地址写进仓库、命令参数或日志。认证失败、服务不可用或 RPC 结果未知时停止，先核对当前状态再重试。
+预览不连接 Host。应用时 CLI 只连接目标 Home 下的 Unix socket `$DSH_HOME/run/release-updater/<profile>.sock`（当前试点为 `web.sock`）。插件随支持 HMR 的 Host 启动监听，目录权限 `0700`、socket 权限 `0600`，卸载时关闭。无需 systemd 或 Web 登录；远端请先 SSH 到目标机再执行。每个 Home 和 profile 只运行一个更新服务。连接失败不会启动 Host 或改走冷安装；请求发出后若结果未知，先核对安装和激活状态再重试。
 
 安装前检查来源、版本、激活状态和清单中的精确兼容授权。Hook 调用 Plugin Manager 卸载再安装，安装失败时尝试恢复原 URL；`restored` 表示本次更新失败但原插件已恢复，`restore-failed` 表示恢复未确认。`restart-required` 不是热更新成功。每次成功都回读插件行和版本，整批结束后重跑 doctor；多包串行，失败不回退先前已完成的包。doctor 核对磁盘安装，不代替浏览器验收。
 

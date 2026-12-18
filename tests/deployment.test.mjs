@@ -135,14 +135,10 @@ test('hot apply calls the running manager, confirms activation and reruns doctor
     const issues = updated ? [] : [{ profile: 'web', name, status: 'installed-version-mismatch' }];
     return { checks: [{ profile: 'web', name, installedVersion: updated ? version : from }], issues, blocked: issues.length };
   };
-  options.rpc = async (method, args) => {
-    calls.push(method);
-    if (method === 'listBundles') return [{ name, version: updated ? version : from, source: updated ? url : source,
-      enabled: true, removable: true, rows: [{ entryId: 'live' }] }];
-    if (method === 'listPlugins') return [{ entryId: 'live', fiberPhase: 'active' }];
-    assert.deepEqual(args, { name, version, options: { spec: url } });
+  options.rpc = async request => {
+    calls.push(request);
     updated = true;
-    return { step: 'install', result: { application: 'applied' } };
+    return { name, from, version, status: 'applied' };
   };
   const plan = await updateMachine(machinePath, 'preview', false, options);
   assert.equal(plan.blocked, 0);
@@ -151,7 +147,7 @@ test('hot apply calls the running manager, confirms activation and reruns doctor
   assert.equal(checks, 2);
   assert.equal(result.restartRequired, false);
   assert.equal(result.updates[0].version, version);
-  assert.deepEqual(calls, ['listBundles', 'listPlugins', 'updateBundle', 'listBundles', 'listPlugins']);
+  assert.deepEqual(calls, [{ name, from, source, version, spec: url }]);
   assert.equal(read(web), original);
 });
 

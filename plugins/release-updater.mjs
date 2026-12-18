@@ -1,4 +1,5 @@
-import { realpathSync, statSync } from 'node:fs';
+import { chmodSync, mkdirSync, realpathSync, statSync, unlinkSync } from 'node:fs';
+import { createConnection, createServer } from 'node:net';
 import { join, sep } from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -138,6 +139,78 @@ async function replace(ctx, manager, bundle, to, { spec, requestId, registry }) 
   return { ...update, restore: await install(source, from) };
 }
 
+export function hotSocket(home, profile) {
+  if (!profile || /[/\\\0]/.test(profile)) throw new Error('Invalid profile name');
+  const path = join(home, 'run', 'release-updater', `${profile}.sock`);
+  if (Buffer.byteLength(path) > (process.platform === 'linux' ? 107 : 103)) throw new Error('Release socket path too long');
+  return path;
+}
+
+function serve({ home, name }, update) {
+  const path = hotSocket(home, name);
+  const dir = join(home, 'run', 'release-updater');
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  chmodSync(dir, 0o700);
+  let disposed = false;
+  const connections = new Set();
+  const server = createServer(socket => {
+    connections.add(socket);
+    socket.once('close', () => connections.delete(socket));
+    let input = '';
+    socket.setEncoding('utf8');
+    socket.setTimeout(10000, () => socket.destroy());
+    socket.on('error', () => socket.destroy());
+    socket.on('data', function read(chunk) {
+      input += chunk;
+      if (input.length > 16384) return socket.destroy();
+      if (!input.includes('\n')) return;
+      socket.off('data', read);
+      socket.setTimeout(0);
+      let request;
+      try {
+        request = JSON.parse(input);
+      } catch {
+        return socket.end('{"error":"Invalid request"}\n');
+      }
+      update(request).then(
+        value => socket.end(JSON.stringify(value) + '\n'),
+        () => socket.end('{"error":"Release update failed; outcome unknown"}\n'),
+      );
+    });
+  });
+  const warn = error => console.warn(`release-updater: ${name} socket unavailable (${error.code})`);
+  server.unref();
+  server.on('listening', () => {
+    try {
+      chmodSync(path, 0o600);
+    } catch (error) {
+      server.close();
+      warn(error);
+    }
+  });
+  server.once('error', error => {
+    if (disposed || error.code !== 'EADDRINUSE') return warn(error);
+    // Only reclaim a socket left by a dead Host.
+    const probe = createConnection(path, () => { probe.destroy(); warn(error); });
+    probe.on('error', cause => {
+      if (disposed || cause.code !== 'ECONNREFUSED') return warn(cause);
+      try {
+        unlinkSync(path);
+        server.on('error', warn);
+        server.listen(path);
+      } catch (failure) {
+        warn(failure);
+      }
+    });
+  });
+  server.listen(path);
+  return () => {
+    disposed = true;
+    if (server.listening) server.close();
+    for (const socket of connections) socket.destroy();
+  };
+}
+
 export function apply(ctx, config) {
   if (!Array.isArray(config?.packages) || config.packages.some(pkg => typeof pkg !== 'string' || !pkg.trim())) {
     throw new TypeError('release-updater: packages must be an array of package names');
@@ -180,12 +253,42 @@ export function apply(ctx, config) {
       }
     }
     let pending = Promise.resolve();
+    function enqueue(operation) {
+      const run = pending.then(operation);
+      pending = run.catch(() => {});
+      return run;
+    }
+    async function active(bundle, source, version) {
+      if (!eligible(bundle) || bundle.source !== source || bundle.version !== version || !bundle.rows.length) return false;
+      const plugins = await manager.listPlugins();
+      return bundle.rows.every(row => plugins.some(plugin => plugin.entryId === row.entryId && plugin.fiberPhase === 'active'));
+    }
+    async function localUpdate({ name, source, from, spec, version, exemptRuntime } = {}) {
+      if (!optedIn(name) || !releaseTarget(source, spec, version)) return { error: 'Release update not accepted' };
+      const bundle = await installed(name);
+      if (!await active(bundle, source, from)) return { error: 'Current bundle is not active or differs from the installation' };
+      if (exemptRuntime !== undefined) {
+        if (typeof exemptRuntime !== 'string') return { error: 'Invalid runtime version' };
+        const grant = await manager.setVersionExemption(`${name}@${version}`, exemptRuntime, true, true);
+        if (grant.application !== 'applied') return { error: 'Exact compatibility grant failed' };
+      }
+      const { step, result, restore } = await replace(ctx, manager, bundle, version, { spec });
+      if (restore) {
+        const restored = restore.application === 'applied' && await active(await installed(name), source, from);
+        return { error: restored ? 'restored' : 'restore-failed' };
+      }
+      if (step !== 'install' || result.application !== 'applied') {
+        return { error: `${step} ${result.application} (${result.error?.code ?? result.restartReason ?? 'unknown'})` };
+      }
+      if (!await active(await installed(name), spec, version)) return { error: 'Installed but activation not confirmed' };
+      return { name, from, version, status: 'applied' };
+    }
     function updateBundle(...args) {
       const [pkg, version, options] = args;
       const delegate = () => native.updateBundle.apply(this, args);
-      // Explicit specs from dsh-config stay offline until install.
+      // Explicit specs stay offline until install.
       if (!optedIn(pkg) || (!options?.spec && options?.registry !== githubSource) || options.approvedBuilds !== undefined) return delegate();
-      const run = pending.then(async () => {
+      return enqueue(async () => {
         const bundle = await installed(pkg);
         if (!eligible(bundle)) return delegate();
         if (options.spec !== undefined) {
@@ -202,8 +305,12 @@ export function apply(ctx, config) {
         if (!target) return refused(bundle, version, 'GitHub Release asset no longer available; check versions again');
         return replace(ctx, manager, bundle, version, { requestId: options.requestId, spec: target.spec });
       });
-      pending = run.catch(() => {});
-      return run;
+    }
+    const profile = ctx.get('profileContext');
+    if (profile?.home && process.platform !== 'win32') {
+      ctx.inject(['hmr'], scope => {
+        scope.effect(() => serve(profile, request => enqueue(() => localUpdate(request))));
+      });
     }
     const hooks = { listBundles, listVersions, updateBundle };
     const previous = {};

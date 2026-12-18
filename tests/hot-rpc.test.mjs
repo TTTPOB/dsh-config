@@ -1,107 +1,109 @@
 import assert from 'node:assert/strict';
-import childProcess from 'node:child_process';
-import fs from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { apply, hotSocket } from '../plugins/release-updater.mjs';
 import { createHotRpc } from '../scripts/hot-rpc.mjs';
 
-const home = '/fixture/.dsh';
-const launch = 'http://127.0.0.1:45123/?token=fixture-only';
-const auth = 'dsh-auth-test=fixture-session';
+const asset = v => `https://github.com/org/demo/releases/download/v${v}/demo-${v}.tgz`;
+const request = { name: 'demo', from: '1.0.0', source: asset('1.0.0'), version: '1.1.0', spec: asset('1.1.0') };
 
-function web(t, reply) {
+function fixture(t) {
+  const home = mkdtempSync(join(tmpdir(), 'hot-'));
+  const profile = 'other';
+  const path = hotSocket(home, profile);
   const calls = [];
-  const peers = [];
-  t.mock.method(globalThis, 'WebSocket', class {
-    constructor(url, { headers }) {
-      const peer = { url, cookie: headers.cookie, close() { this.closed = true; } };
-      peers.push(peer);
-      queueMicrotask(() => peer.onopen());
-      return peer;
-    }
-  });
-  t.mock.method(globalThis, 'fetch', async (url, init) => {
-    calls.push({ url, init });
-    if (url.pathname === '/connect') {
-      return new Response(null, { status: 302, headers: { 'set-cookie': `${auth}; Path=/; HttpOnly` } });
-    }
-    const request = JSON.parse(init.body);
-    return Response.json({ type: 'server-response', rpcId: request.rpcId, ...reply(request) });
-  });
-  return { calls, peers };
+  const bundle = { name: request.name, source: request.source, version: request.from, enabled: true,
+    installed: true, removable: true, availability: 'profile', rows: [{ entryId: 'plugin' }] };
+  const manager = {
+    listBundles: () => [bundle],
+    listPlugins: () => [{ entryId: 'plugin', fiberPhase: 'active' }],
+    setVersionExemption(...args) { calls.push(args); return { application: 'applied' }; },
+    removeBundle(name) { calls.push(name); return { application: 'applied' }; },
+    installBundle(source, { expected }) {
+      calls.push(source);
+      Object.assign(bundle, expected, { source });
+      return { application: 'applied' };
+    },
+  };
+  let dispose;
+  t.after(() => { dispose?.(); rmSync(home, { recursive: true, force: true }); });
+  apply({
+    pluginManager: manager,
+    get: key => ({ hmr: true, profileContext: { home, name: profile } })[key],
+    inject: (_, mount) => mount({ effect: fn => { dispose = fn(); } }),
+    effect: fn => { fn(); },
+  }, { packages: [request.name] });
+  return { home, path, calls, manager, rpc: createHotRpc({ home, profile }), dispose };
 }
 
-function service(t, environment) {
-  const invocation = 'a'.repeat(32);
-  const queries = [];
-  t.mock.method(fs, 'readFileSync', path => {
-    assert.equal(path, '/proc/12345/environ');
-    return environment;
-  });
-  t.mock.method(childProcess, 'spawnSync', (command, args) => {
-    if (command === 'systemctl') return { status: 0, stdout: `InvocationID=${invocation}\nMainPID=12345` };
-    assert.equal(command, 'journalctl');
-    assert.ok(args.includes(`_SYSTEMD_INVOCATION_ID=${invocation}`));
-    queries.push(args);
-    if (args.includes('--user')) return { status: 0, stdout: '-- No entries --' };
-    return { status: 0, stdout: `dsh web: ${launch}\n` };
-  });
-  return queries;
-}
-
-test('uses the active home and invocation, then sends named arguments without leaking the launch URL', async t => {
-  const queries = service(t, 'HOME=/fixture\0');
-  const { calls, peers } = web(t, request => ({ result: { ok: true, value: request.payload.args.options.names } }));
-  const rpc = createHotRpc({ home, url: null });
-  const names = ['pkg-a', 'pkg-b'];
-  assert.deepEqual(await rpc('listBundles', { options: { names } }), names);
-  assert.deepEqual(queries.map(args => args.includes('--user')), [true, false]);
-  const [login, call] = calls;
-  assert.equal(login.url.href, launch.replace('/?', '/connect?'));
-  assert.equal(login.init.redirect, 'manual');
-  assert.equal(call.url.href, new URL('/api/pluginManager/listBundles', launch).href);
-  assert.equal(call.init.headers.cookie, auth);
-  assert.equal(call.init.redirect, 'manual');
-  assert.equal(call.init.method, 'POST');
-  const request = JSON.parse(call.init.body);
-  assert.equal(request.type, 'client-request');
-  assert.equal(request.method, call.url.pathname.slice('/api/'.length));
-  assert.ok(request.rpcId);
-  assert.equal(peers[0].url.href, new URL('/api/remote.mux', launch).href.replace('http:', 'ws:'));
-  assert.equal(peers[0].cookie, auth);
-  assert.ok(peers[0].closed);
+test('local apply reaches only the selected profile, grants the exact pair and removes the socket on disposal', async t => {
+  const { home, path, calls, rpc, dispose } = fixture(t);
+  await assert.rejects(createHotRpc({ home, profile: 'web' })(request), /No release-updater socket/);
+  const exemptRuntime = '0.3.0';
+  const result = await rpc({ ...request, exemptRuntime });
+  assert.equal(result.status, 'applied');
+  assert.deepEqual(calls, [[`${request.name}@${request.version}`, exemptRuntime, true, true], request.name, request.spec]);
+  assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
+  assert.equal(statSync(path).mode & 0o777, 0o600);
+  dispose();
+  assert.ok(!existsSync(path));
+  await assert.rejects(rpc(request), /No release-updater socket/);
 });
 
-test('refuses a different service home before reading its journal or sending credentials', async t => {
-  const queries = service(t, 'HOME=/fixture\0DSH_HOME=/different\0');
-  const { calls } = web(t);
-  await assert.rejects(createHotRpc({ home, url: null })('updateBundle'), /DSH_HOME/);
-  assert.deepEqual(queries, []);
+test('rejects arbitrary methods, other packages, stale sources and inactive rows before any mutation', async t => {
+  const { rpc, manager, calls } = fixture(t);
+  await assert.rejects(rpc({ method: 'removeBundle', name: request.name }), /not accepted/);
+  await assert.rejects(rpc({ ...request, name: 'another' }), /not accepted/);
+  await assert.rejects(rpc({ ...request, source: asset('0.9.0') }), /differs/);
+  manager.listPlugins = () => [];
+  await assert.rejects(rpc({ ...request, exemptRuntime: '0.3.0' }), /not active/);
   assert.deepEqual(calls, []);
 });
 
-test('rejects nonlocal, ambiguous or unauthenticated entries without requesting or printing them', async t => {
-  const { calls } = web(t);
-  for (const url of [launch.replace('127.0.0.1', 'remote.example'), `${launch}&token=other`, launch.split('?')[0], 'bad-url']) {
-    await assert.rejects(createHotRpc({ home, url })('listBundles'), error => /loopback/.test(error.message) && !error.message.includes(url));
-  }
-  assert.deepEqual(calls, []);
+test('local requests wait for an in-flight picker update before checking the source', async t => {
+  const { rpc, manager, calls } = fixture(t);
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const install = manager.installBundle;
+  manager.installBundle = async (...args) => {
+    started.resolve();
+    await release.promise;
+    return install(...args);
+  };
+  const picker = manager.updateBundle(request.name, request.version, { spec: request.spec });
+  await started.promise;
+  const local = assert.rejects(rpc(request), /differs/);
+  await new Promise(resolve => setImmediate(resolve));
+  release.resolve();
+  await Promise.all([picker, local]);
+  assert.deepEqual(calls, [request.name, request.spec]);
 });
 
-test('does not treat a stale or denied RPC response as a completed update; releases the peer', async t => {
-  const results = [
-    { rpcId: 'stale', result: { ok: true, value: true } },
-    { result: { ok: false, error: { code: 'gateway/arguments-invalid', message: launch } } },
-  ];
-  const { peers } = web(t, () => results.shift());
-  const rpc = createHotRpc({ home, url: launch });
-  await assert.rejects(rpc('updateBundle'), /outcome unknown/);
-  await assert.rejects(rpc('updateBundle'), error => error.message.includes('gateway/arguments-invalid') && !error.message.includes(launch));
-  assert.equal(peers.length, 2);
-  assert.ok(peers.every(peer => peer.closed));
+test('local updates recheck the installed source and confirm activation after install', async t => {
+  const { rpc, manager, calls } = fixture(t);
+  manager.listPlugins = () => calls.length ? [] : [{ entryId: 'plugin', fiberPhase: 'active' }];
+  await assert.rejects(rpc(request), /activation not confirmed/);
+  await assert.rejects(rpc(request), /differs/);
+  assert.deepEqual(calls, [request.name, request.spec]);
 });
 
-test('a rejected token never reaches the mutation endpoint or error log', async t => {
-  const fetch = t.mock.method(globalThis, 'fetch', async () => new Response(launch, { status: 401 }));
-  await assert.rejects(createHotRpc({ home, url: launch })('updateBundle'), error => error.message.includes('401') && !error.message.includes(launch));
-  assert.equal(fetch.mock.callCount(), 1);
+test('failed update confirms original bundle restoration over the same connection', async t => {
+  const { rpc, manager } = fixture(t);
+  const install = manager.installBundle;
+  manager.installBundle = (spec, options) => spec === request.spec ? { application: 'failed', stage: 'install' } : install(spec, options);
+  await assert.rejects(rpc(request), /restored/);
+});
+
+test('disconnect after submission reports unknown outcome without retry', async t => {
+  const { rpc, path, dispose } = fixture(t);
+  dispose();
+  let attempts = 0;
+  const server = createServer(socket => socket.once('data', () => { attempts++; socket.destroy(); }));
+  t.after(() => server.close());
+  server.listen(path);
+  await assert.rejects(rpc(request), /outcome unknown/);
+  assert.equal(attempts, 1);
 });
