@@ -264,8 +264,8 @@ packages:
     scope: profile
     patchOnly: true
     policy: release
-    version: 0.8.2
-    url: https://github.com/TTTPOB/dsh-active-context/releases/download/v0.8.2/dsh-active-context-0.8.2.tgz
+    version: 0.8.3
+    url: https://github.com/TTTPOB/dsh-active-context/releases/download/v0.8.3/dsh-active-context-0.8.3.tgz
   - package: dsh-secret-redact
     scope: profile
     required: true
