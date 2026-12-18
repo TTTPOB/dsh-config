@@ -287,28 +287,31 @@ packages:
     version: 0.4.2
     url: https://github.com/TTTPOB/dsh-workspace-overlay/releases/download/v0.4.2/dsh-workspace-overlay-0.4.2.tgz
   - package: "@nagi-ovo/dsh-visualize"
+    hotUpdate: true
     scope: profile
     policy: release
     version: 0.1.11-fork1
     url: https://github.com/TTTPOB/dsh-visualize/releases/download/v0.1.11-fork1/nagi-ovo-dsh-visualize-0.1.11-fork1.tgz
     profiles: [web]
     required: true
-    patchOnly: true
+    bundle: true
   - package: dsh-better-sidebar
+    hotUpdate: true
     scope: profile
     policy: release
     version: 0.32.1-fork3
     url: https://github.com/TTTPOB/DSH-better-sidebar/releases/download/v0.32.1-fork3/dsh-better-sidebar-0.32.1-fork3.tgz
     profiles: [web]
     required: true
-    patchOnly: true
+    bundle: true
   - package: dsh-credits
+    hotUpdate: true
     scope: profile
     profiles: [web]
     policy: release
-    version: 0.4.5-fork1
-    url: https://github.com/TTTPOB/dsh-credits/releases/download/v0.4.5-fork1/dsh-credits-0.4.5-fork1.tgz
-    patchOnly: true
+    version: 0.4.5-fork2
+    url: https://github.com/TTTPOB/dsh-credits/releases/download/v0.4.5-fork2/dsh-credits-0.4.5-fork2.tgz
+    bundle: true
   - package: "@deepseek-ai/dsh-client-ui-sidechat"
     scope: profile
     profiles: [web]

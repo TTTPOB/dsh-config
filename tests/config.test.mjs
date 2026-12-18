@@ -38,11 +38,16 @@ test('quota generates one Web-only plugin with a metric per selected account/win
   }, catalog);
   assert.equal(webPackage.dependencies['dsh-credits'], credits.url);
   assert.ok(webPackage.dsh.profile.bundles.includes('existing-bundle'));
-  assert.ok(!webPackage.dsh.profile.bundles.includes('dsh-credits'));
+  assert.ok(webPackage.dsh.profile.bundles.includes('dsh-credits'));
   assert.equal(workspace.overrides['dsh-credits'], undefined);
   assert.equal(rows.length, 1);
-  assert.equal(rows[0].operation, 'insert');
-  assert.equal(rows[0].entry.name, 'dsh-credits');
+  assert.equal(rows[0].operation, 'patch');
+  assert.equal(rows[0].entry.name, undefined);
+  assert.equal(rows[0].entry.config.showDock, true);
+  assert.equal(rows[0].entry.config.dockLayout, 'shared');
+  assert.equal(rows[0].entry.config.showCapsule, false);
+  assert.equal(rows[0].entry.config.showPopover, true);
+  assert.equal(rows[0].entry.config.showTps, false);
   const [binding] = rows[0].entry.config.providerQuotas;
   assert.equal(rows[0].entry.config.providerQuotas.length, 1);
   assert.equal(binding.providerId, 'klaude-cl');
@@ -347,7 +352,15 @@ for (const role of ['workstation', 'server', 'active-context']) {
   test(`renders valid configuration from the ${role} example`, t => {
     const { rendered } = renderMachine(join(root, `examples/${role}-machine.yaml`), `test-example-${role}`, undefined, { generatedDir: fixture(t) });
     assert.ok(validatePatch(rendered.home).length > 0);
-    assert.ok(validatePatch(rendered.web).length > 0);
+    const webRows = validatePatch(rendered.web);
+    assert.ok(webRows.length > 0);
+    for (const id of ['better-sidebar', 'dsh-visualize']) {
+      assert.ok(!webRows.some(({ entry }) => entry.id === id), `web patch must not duplicate bundle row ${id}`);
+    }
+    const webPackage = JSON.parse(rendered.webPackage);
+    for (const pkg of ['@nagi-ovo/dsh-visualize', 'dsh-better-sidebar']) {
+      assert.ok(webPackage.dsh.profile.bundles.includes(pkg), `web bundles must include ${pkg}`);
+    }
     for (const value of [rendered.globalWorkspace, rendered.webPackage]) {
       const parsed = JSON.parse(value);
       assert.ok(parsed && typeof parsed === 'object' && !Array.isArray(parsed));

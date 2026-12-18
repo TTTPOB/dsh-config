@@ -1,8 +1,3 @@
-- insert:
-    - id: better-sidebar
-      name: dsh-better-sidebar
-    - id: dsh-visualize
-      name: "@nagi-ovo/dsh-visualize"
 - id: web
 [% if webDisabled %]
   disabled: true
@@ -21,13 +16,13 @@
   config:
     default: standard-ptc
 [% if providerQuotasYaml %]
-- insert:
-    - id: dsh-credits
-      name: dsh-credits
-      config:
-        dockLayout: shared
-        showCapsule: false
-        showTps: false
-        providerQuotas:
+- id: dsh-credits
+  config:
+    showDock: true
+    dockLayout: shared
+    showCapsule: false
+    showPopover: true
+    showTps: false
+    providerQuotas:
 [[ providerQuotasYaml ]]
 [% endif %][[ machine.webPrivate ]]

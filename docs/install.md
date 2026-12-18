@@ -70,7 +70,7 @@ quota:
 
 每份绑定的默认端点取该 provider 合并后 `baseURL` 的 origin，再拼接 `/_dsh/quota`，例如 `https://gateway.example.invalid/v1` 得到 `https://gateway.example.invalid/_dsh/quota`。如果所有所选 provider 共用另一个额度端点，在私有参数中设置 `quota.url` 为该服务的完整 URL。`authRef` 引用同一 provider 合并后的 `apiKeyEnv`；渲染不读取 Key。实际运行时须让 Web Host 能按该引用取得已有 LLM Key（agy 网关未开启 Bearer 校验时可使用 provider 的占位值）。
 
-有选中账户的机器仅在 Web profile 安装精确 npm registry 版本 `dsh-credits@0.4.5`，由 Web patch 挂载，不重复使用包的 bundle。每个选中账户默认生成 `<label> 5h` 和 `<label> 7d`，`windows` 可只选其中一部分，例如上游不再设 5h 限额的账户写 `windows: [7d]`；服务返回 `null` 的窗口不会被插件计作 0。可用[共用账户示例](<../examples/server-machine.yaml>)和[按 provider 指定账户的示例](<../examples/provider-quota-machine.yaml>)验证结构：`pnpm check examples/provider-quota-machine.yaml`。填写私有参数后，先运行 `pnpm check --machine <name>`，再按正常维护流程部署并验收。
+有选中账户的机器仅在 Web profile 安装依赖清单中的精确 GitHub Release 资产 `dsh-credits`，通过自身 bundle 挂载并支持 Release 热更新，共用 Web patch 以 `- id: dsh-credits` 覆盖机器专属账户与展示配置。每个选中账户默认生成 `<label> 5h` 和 `<label> 7d`，`windows` 可只选其中一部分，例如上游不再设 5h 限额的账户写 `windows: [7d]`；服务返回 `null` 的窗口不会被插件计作 0。可用[共用账户示例](<../examples/server-machine.yaml>)和[按 provider 指定账户的示例](<../examples/provider-quota-machine.yaml>)验证结构：`pnpm check examples/provider-quota-machine.yaml`。填写私有参数后，先运行 `pnpm check --machine <name>`，再按正常维护流程部署并验收。
 
 省略 `quota`，或让 `accounts` 和 `accountsByProvider` 都为空，就不生成额度配置，也不接管已存在的插件配置。如果这台机器曾经部署本仓库生成的额度行，要撤下该行需同时在 `rowOps.web.retire` 加入 `dsh-credits`，避免保守合并继续保留旧行；重新启用前先移除该 retire 项。
 
@@ -218,7 +218,7 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
 **首次启用**按下节冷安装并切换 Host，部署 `release-updater` 及其按 profile 分组的白名单。已有试点从旧版 `packages` 配置迁移时，先用普通 `update` 同步插件和新配置 `profiles`；旧格式不会启用更新服务。选用试点包的 profile 需要 `nodeLinker: hoisted` 和 `autoInstallPeers: false`；这会改变整个 profile 的安装布局，不改全局安装。沿用 pnpm 默认的 isolated 布局时，换版后即使 doctor 已读到新版，Host 仍可能发送旧版客户端脚本。
 
-[依赖清单](<../shared/dependencies.yaml>)用 `hotUpdate: true` 和显式 `profiles` 指定允许更新的包与 profile，限 `scope: profile`、`policy: release` 且非 `patchOnly`。当前只开放 `web` 的 Mobile Workbench（`dsh-web-mobile`）。其他 profile 即使装了同名包也不自动纳入。包须已选用、已安装、已启用、可移除且插件行正在运行。新旧来源须为同一 GitHub 仓库、同一资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
+[依赖清单](<../shared/dependencies.yaml>)用 `hotUpdate: true` 和显式 `profiles` 指定允许更新的包与 profile，限 `scope: profile`、`policy: release` 且非 `patchOnly`。当前已开放 `web` 的 `dsh-web-mobile`、`@nagi-ovo/dsh-visualize`、`dsh-better-sidebar` 和 `dsh-credits`。其他 profile 即使装了同名包也不自动纳入。包须已选用、已安装、已启用、可移除且插件行正在运行。新旧来源须为同一 GitHub 仓库、同一资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
 
 **预览不连接 Host。** 应用时，CLI 连接目标 Home 下的 Unix socket `$DSH_HOME/run/release-updater/<profile>.sock`（试点为 `web.sock`）。插件随支持 HMR 的 Host 启动监听，目录权限 `0700`、socket 权限 `0600`，卸载时关闭。每个 Home 和 profile 只运行一个更新服务。无需 systemd 或 Web 登录；连接失败不会启动 Host。
 

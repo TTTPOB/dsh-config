@@ -74,7 +74,7 @@ export function verifyPromptRendering(id, render) {
 function offlineCredits(homeRows) {
   const providers = homeRows.find(row => row.id === 'llm-pi-ai')?.config.providers ?? {};
   const ids = new Set(['deepseek-official', 'deepseek-account', ...Object.keys(providers)]);
-  return { id: 'dsh-credits', name: 'dsh-credits', config: {
+  return { id: 'dsh-credits', config: {
     quotaSources: [
       { id: 'deepseek', kind: 'balance', enabled: false },
       { id: 'opencode-go', kind: 'usage', enabled: false },

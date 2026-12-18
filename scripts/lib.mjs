@@ -346,7 +346,7 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
   const providers = resolveProviders(readYaml(join(root, 'shared/providers.yaml')).providers, machine.providers);
   const quotas = providerQuotas(machine.quota, shared.defaults.quota, providers);
   const templateData = { shared, machine, webDisabled: webDisabled(machine), providersYaml: indentYaml(providers, 6),
-    providerQuotasYaml: quotas && indentYaml(quotas, 10) };
+    providerQuotasYaml: quotas && indentYaml(quotas, 6) };
   const homeRetire = homeRetiredRows(machine, shared);
   const rendered = {
     home: dropRows(applyPresetRowOverrides(templates.render('home.patch.yml.njk', templateData), machine.overrides.presetRows), homeRetire),

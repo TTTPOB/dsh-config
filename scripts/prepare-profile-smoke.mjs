@@ -120,7 +120,7 @@ const controlledWeb = controlledPatch(rendered.web) + YAML.stringify([
     { id: 'directory-picker-browse', name: '@deepseek-ai/dsh-host-directory-picker-browse' },
     { id: 'ui-directory-picker-browse', name: '@deepseek-ai/dsh-client-ui-directory-picker-browse' },
   ] },
-  { insert: smokeProviders(homeRows, noWeb) },
+  ...smokeProviders(homeRows, noWeb).map(row => row.name ? { insert: [row] } : row),
 ]);
 // Select credits for Release and candidate planning only after capturing the offline patches.
 // The running probe keeps all quota sources disabled and never uses this synthetic account.
