@@ -93,6 +93,7 @@ rowOps:
       - team-collaboration-notes
       - ptc-string-guidance
       - provider-prompt
+      - session-tools
 defaults:
   quota:
     provider: klaude-cl

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { root, readYaml, renderMachine, resolveDependencyTargets, validatePatch } from '../scripts/lib.mjs';
+import { root, readYaml, renderMachine, resolveDependencyTargets, validatePatch, homeRetiredRows, preserveLiveRows } from '../scripts/lib.mjs';
 
 const recoveryName = 'dsh-claude-image-recovery';
 const sessionToolsName = 'dsh-session-tools';
@@ -80,4 +80,19 @@ test('rendered home patch overrides claude-image-recovery by id, drops session-t
   assert.equal(agyRows.length, 1);
   assert.equal(agyRows[0].operation, 'insert');
   assert.deepEqual(agyRows[0].entry.config, { providers: ['agy-gateway'] });
+});
+
+test('preserveLiveRows retires legacy session-tools insert from live home patch', () => {
+  const shared = readYaml(join(root, 'shared/defaults.yaml'));
+  const machine = readYaml(join(root, 'examples/workstation-machine.yaml'));
+  const rendered = '- id: claude-image-recovery\n  config:\n    providers: [klaude-cl]\n';
+  const live = `- insert:\n    - id: session-tools\n      name: dsh-session-tools\n- insert:\n    - id: custom-row\n      name: custom-plugin\n`;
+  const retired = homeRetiredRows(machine, shared);
+  const merged = preserveLiveRows(rendered, live, retired);
+  assert.ok(merged.retired.includes('session-tools'));
+  assert.ok(merged.preserved.includes('custom-row'));
+  const rows = validatePatch(merged.text);
+  assert.equal(rows.filter(row => row.entry.id === 'session-tools').length, 0);
+  assert.equal(rows.filter(row => row.entry.id === 'custom-row').length, 1);
+  assert.ok(!merged.text.includes('session-tools'));
 });
