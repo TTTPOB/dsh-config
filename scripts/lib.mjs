@@ -368,12 +368,14 @@ export function planAgentsMd(home, contents) {
 }
 
 export function assertBundleMigration(machine, catalog) {
-  const bundled = catalog.packages.some(item => item.package === '@firecrawl/dsh-firecrawl' && item.bundle && !item.patchOnly);
-  if (!bundled) return;
+  const packages = bundledPackages(catalog);
+  if (!packages.length) return;
   for (const layer of ['homePrivate', 'webPrivate']) {
     for (const { operation, entry } of flattenPatch(machine[layer])) {
-      if (operation === 'insert' && /^@firecrawl\/dsh-firecrawl(?:\/(?:fetch|bundle))?$/.test(String(entry.name ?? ''))) {
-        throw new Error(`Legacy Firecrawl insert "${entry.id}" (${entry.name}) in ${layer} conflicts with the @firecrawl/dsh-firecrawl bundle; replace it with an override for id: firecrawl (see docs/install.md).`);
+      if (operation !== 'insert') continue;
+      const pkg = matchingBundledPackage(entry.name, packages);
+      if (pkg) {
+        throw new Error(`Legacy bundle insert "${entry.id}" (${entry.name}) in ${layer} conflicts with the ${pkg} bundle; replace it with an override by row id (see docs/install.md).`);
       }
     }
   }

@@ -330,23 +330,39 @@ test('dropRows removes only retired entries from a mixed insert group', () => {
   assert.deepEqual(validatePatch(out).map(row => row.entry.id), ['kept-one']);
 });
 
-test('legacy web-fetch-firecrawl insert is dropped by module name in home while keeping unrelated inserts and overrides', () => {
+test('legacy web-fetch-firecrawl insert is dropped by module name in home and web, leaving one firecrawl provider row', t => {
+  const catalog = readDependencyCatalog();
+  const bundled = bundledPackages(catalog);
   const machine = readYaml(example);
-  const bundled = bundledPackages(readDependencyCatalog());
   assert.ok(!homeRetiredRows(machine).includes('web-fetch-firecrawl'));
-  const { rendered } = renderMachine(example, 'firecrawl-retire-migration', undefined, { stage: false });
-  const live = [
+  machine.homePrivate = '- id: firecrawl\n  config:\n    search: { enabled: false }\n    fetch: { enabled: true, apiKey: "<REDACTED>" }\n';
+  machine.webPrivate = '- insert: []\n';
+  const machinePath = join(fixture(t), 'machine.yaml');
+  writeFileSync(machinePath, JSON.stringify(machine));
+  const { rendered } = renderMachine(machinePath, 'firecrawl-retire-migration', catalog, { stage: false });
+  const liveHome = [
     '- insert:',
     '    - { id: web-fetch-firecrawl, name: "@firecrawl/dsh-firecrawl/fetch" }',
     '    - { id: private-kept, name: fixture }',
-    '- id: firecrawl',
-    '  config: { search: { enabled: false } }',
     '',
   ].join('\n');
-  const first = preserveLiveRows(rendered.home, live, homeRetiredRows(machine), bundled);
-  assert.deepEqual(first.retired, ['web-fetch-firecrawl']);
-  assert.deepEqual(first.preserved, ['private-kept', 'firecrawl']);
-  assert.equal(preserveLiveRows(rendered.home, first.text, homeRetiredRows(machine), bundled).text, first.text);
+  const liveWeb = [
+    '- insert:',
+    '    - { id: web-fetch-firecrawl, name: "@firecrawl/dsh-firecrawl/fetch" }',
+    '    - { id: web-kept, name: fixture }',
+    '',
+  ].join('\n');
+  const homeMerged = preserveLiveRows(rendered.home, liveHome, homeRetiredRows(machine), bundled);
+  const webMerged = preserveLiveRows(rendered.web, liveWeb, webRetiredRows(machine), bundled);
+  assert.deepEqual(homeMerged.retired, ['web-fetch-firecrawl']);
+  assert.deepEqual(homeMerged.preserved, ['private-kept']);
+  assert.deepEqual(webMerged.retired, ['web-fetch-firecrawl']);
+  assert.deepEqual(webMerged.preserved, ['web-kept']);
+  const combined = [...validatePatch(homeMerged.text), ...validatePatch(webMerged.text)].map(row => row.entry);
+  const firecrawlRows = combined.filter(row => row.id === 'firecrawl' || String(row.name ?? '').startsWith('@firecrawl/dsh-firecrawl'));
+  assert.equal(firecrawlRows.length, 1);
+  assert.equal(firecrawlRows[0].id, 'firecrawl');
+  assert.equal(preserveLiveRows(rendered.web, webMerged.text, webRetiredRows(machine), bundled).text, webMerged.text);
 });
 
 test('upgrading a managed tools row replaces obsolete configuration instead of preserving it', () => {

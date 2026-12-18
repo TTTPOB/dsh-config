@@ -152,19 +152,31 @@ test('prompt rendering failures name the preset that would fail its first model 
   assert.throws(() => verifyPromptRendering('standard-ptc', () => ({ prompt: '', context: '' })), /empty/);
 });
 
-test('bundle migration guard rejects legacy Firecrawl insert rows and accepts id: firecrawl overrides', () => {
-  const bundled = { packages: [{ package: '@firecrawl/dsh-firecrawl', bundle: true }] };
-  const patchOnly = { packages: [{ package: '@firecrawl/dsh-firecrawl', bundle: true, patchOnly: true }] };
+test('bundle migration guard rejects legacy insert rows for any non-patchOnly bundle and accepts id overrides', () => {
+  const bundled = { packages: [
+    { package: '@firecrawl/dsh-firecrawl', bundle: true },
+    { package: 'dsh-session-tools', bundle: true },
+  ] };
+  const patchOnly = { packages: [
+    { package: '@firecrawl/dsh-firecrawl', bundle: true, patchOnly: true },
+    { package: 'dsh-session-tools', bundle: true, patchOnly: true },
+  ] };
   const legacy = {
     homePrivate: '- insert:\n    - id: web-fetch-firecrawl\n      name: "@firecrawl/dsh-firecrawl/fetch"\n      config:\n        apiKey: "<REDACTED>"\n',
     webPrivate: '- insert: []\n',
   };
-  assert.throws(() => assertBundleMigration(legacy, bundled), /Legacy Firecrawl insert.*id: firecrawl/);
+  assert.throws(() => assertBundleMigration(legacy, bundled), /Legacy bundle insert.*@firecrawl\/dsh-firecrawl/);
   assert.doesNotThrow(() => assertBundleMigration(legacy, patchOnly));
   const legacyWeb = { homePrivate: '- insert: []\n', webPrivate: legacy.homePrivate };
   assert.throws(() => assertBundleMigration(legacyWeb, bundled), /webPrivate/);
+  const legacyOther = {
+    homePrivate: '- insert:\n    - id: old-session-tools\n      name: dsh-session-tools\n',
+    webPrivate: '- insert: []\n',
+  };
+  assert.throws(() => assertBundleMigration(legacyOther, bundled), /Legacy bundle insert.*dsh-session-tools/);
+  assert.doesNotThrow(() => assertBundleMigration(legacyOther, patchOnly));
   const migrated = {
-    homePrivate: '- id: firecrawl\n  config:\n    search: { enabled: false }\n    fetch: { enabled: true, apiKey: "<REDACTED>" }\n',
+    homePrivate: '- id: firecrawl\n  config:\n    search: { enabled: false }\n    fetch: { enabled: true, apiKey: "<REDACTED>" }\n- id: session-tools\n  config: {}\n',
     webPrivate: '- insert: []\n',
   };
   assert.doesNotThrow(() => assertBundleMigration(migrated, bundled));
