@@ -247,6 +247,34 @@ ${['agent-team', 'private-obsolete', 'private-kept'].map(id => `    - { id: ${id
   assert.deepEqual(rows.filter(({ entry }) => entry.id === 'agent-team').map(row => row.operation), ['patch']);
 });
 
+test('workspace envrc loads from its bundle while retiring stale home inserts and keeping overlay patch-only', () => {
+  const machine = readYaml(example);
+  const webPackage = {
+    private: true,
+    dependencies: {
+      'dsh-workspace-envrc': 'https://example.invalid/dsh-workspace-envrc-0.4.2.tgz',
+      'dsh-workspace-overlay': 'https://example.invalid/dsh-workspace-overlay-0.4.2.tgz',
+    },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-workspace-overlay'] } },
+  };
+  const targets = resolveDependencyTargets('.', { globalWorkspace: {}, webPackage });
+  const bundles = targets.profiles.web.dsh.profile.bundles;
+  assert.ok(bundles.includes('dsh-workspace-envrc'));
+  assert.ok(!bundles.includes('dsh-workspace-overlay'));
+  const { rendered } = renderMachine(example, 'workspace-envrc-bundle', undefined, { stage: false });
+  const homeRows = validatePatch(rendered.home).map(row => row.entry.id);
+  for (const id of ['workspace-registry', 'workspace-mcp-manager', 'workspace-agent-integration']) {
+    assert.ok(homeRows.includes(id), 'Expected overlay patch row ' + id);
+  }
+  for (const id of ['workspace-envrc', 'workspace-envrc-integration']) {
+    assert.ok(!homeRows.includes(id), 'Unexpected envrc patch row ' + id);
+  }
+  const live = '- insert:\n' + ['workspace-envrc', 'workspace-envrc-integration', 'private-kept'].map(id => '    - { id: ' + id + ', name: fixture }').join('\n') + '\n';
+  const result = preserveLiveRows(rendered.home, live, homeRetiredRows(machine));
+  assert.deepEqual(result.retired, ['workspace-envrc', 'workspace-envrc-integration']);
+  assert.deepEqual(result.preserved, ['private-kept']);
+});
+
 test('upgrading a managed tools row replaces obsolete configuration instead of preserving it', () => {
   const { rendered } = renderMachine(example, 'tools-row-migration', undefined, { stage: false });
   const live = '- id: tools\n  config:\n    mode: ptc\n    maxParallelSubCalls: 3\n- id: unrelated-private-row\n  config:\n    enabled: true\n';

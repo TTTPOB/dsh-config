@@ -53,18 +53,6 @@
 - insert:
     - id: workspace-agent-integration
       name: dsh-workspace-overlay/integration-plugin
-- insert:
-    - id: workspace-envrc
-      name: dsh-workspace-envrc
-      config:
-        executable: direnv
-        shimShell: /bin/bash
-        enableBash: true
-        enableWorkspaceMcp: true
-        versionCheckTimeoutMs: 5000
-- insert:
-    - id: workspace-envrc-integration
-      name: dsh-workspace-envrc/integration-plugin
 # Appended after the base bundle so timeout, checkpoint and spill policies wrap its tool hooks.
 - insert:
     - id: secret-redact

@@ -94,6 +94,8 @@ rowOps:
       - ptc-string-guidance
       - provider-prompt
       - session-tools
+      - workspace-envrc
+      - workspace-envrc-integration
 defaults:
   quota:
     provider: klaude-cl
