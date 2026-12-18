@@ -5,6 +5,9 @@ import { createRequire } from 'node:module';
 export const name = 'release-updater';
 export const inject = ['pluginManager'];
 
+// The native picker displays the host of this URL. It is not a pnpm registry.
+const githubSource = 'https://github.com/';
+
 function loadSemver() {
   try {
     return createRequire(import.meta.url)('semver');
@@ -171,7 +174,7 @@ export function apply(ctx, config) {
         const versions = releases.map(({ version, prerelease, publishedAt }) => ({
           version, prerelease, publishedAt, tags: [], bundle: true,
         }));
-        return { status: 'listed', installed: bundle.version, registry: null, attempts: [], versions, omitted: 0 };
+        return { status: 'listed', installed: bundle.version, registry: githubSource, attempts: [], versions, omitted: 0 };
       } catch (error) {
         return { status: 'refused', problem: 'network', reason: error.message, attempts: [] };
       }
@@ -180,8 +183,8 @@ export function apply(ctx, config) {
     function updateBundle(...args) {
       const [pkg, version, options] = args;
       const delegate = () => native.updateBundle.apply(this, args);
-      // A null registry is the picker round-trip. Explicit specs from dsh-config stay offline until install.
-      if (!optedIn(pkg) || (!options?.spec && options?.registry !== null) || options.approvedBuilds !== undefined) return delegate();
+      // Explicit specs from dsh-config stay offline until install.
+      if (!optedIn(pkg) || (!options?.spec && options?.registry !== githubSource) || options.approvedBuilds !== undefined) return delegate();
       const run = pending.then(async () => {
         const bundle = await installed(pkg);
         if (!eligible(bundle)) return delegate();
@@ -197,7 +200,7 @@ export function apply(ctx, config) {
           return refused(bundle, version, error.message);
         }
         if (!target) return refused(bundle, version, 'GitHub Release asset no longer available; check versions again');
-        return replace(ctx, manager, bundle, version, { ...options, spec: target.spec });
+        return replace(ctx, manager, bundle, version, { requestId: options.requestId, spec: target.spec });
       });
       pending = run.catch(() => {});
       return run;

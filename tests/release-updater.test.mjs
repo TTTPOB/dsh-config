@@ -100,6 +100,8 @@ test('GUI lists only newer artifacts of the installed repository and passes a co
   const answer = await manager.updateBundle(pkg, to, { registry: list.registry, requestId: 'gui' });
   assert.equal(answer.result.application, 'applied');
   assert.deepEqual(calls.map(([op, value]) => [op, value]), [['remove', pkg], ['install', spec]]);
+  assert.equal(new URL(list.registry).host, new URL(spec).host);
+  assert.equal(calls[1][2].registry, undefined);
   assert.equal(calls[1][2].requestId, 'gui');
   dispose();
   assert.equal((await manager.listBundles())[0].update, undefined);
@@ -127,7 +129,7 @@ test('rate limits and invalid credentials give actionable errors before removal 
   const { manager, calls } = fixture();
   const list = await manager.listVersions(pkg);
   assert.match(list.reason, /rate limit.*DSH_RELEASE_GITHUB_TOKEN/);
-  const failure = await manager.updateBundle(pkg, to, { registry: null });
+  const failure = await manager.updateBundle(pkg, to, { registry: 'https://github.com/' });
   assert.match(failure.result.error.diagnostic, /authentication failed/);
   assert.equal(JSON.stringify([list, failure]).includes('private response'), false);
   assert.deepEqual(calls, []);
@@ -152,7 +154,7 @@ test('discovery failure is contained; explicit CLI updates and unmanaged package
   assert.equal(list.status, 'refused');
   assert.match(list.reason, /Cannot reach GitHub Releases/);
   assert.doesNotMatch(list.reason, /private stderr/);
-  const failure = await manager.updateBundle(pkg, to, { registry: null });
+  const failure = await manager.updateBundle(pkg, to, { registry: 'https://github.com/' });
   assert.equal(failure.step, 'check');
   assert.deepEqual(calls, []);
   const count = gh.mock.callCount();
@@ -168,7 +170,7 @@ test('discovery failure is contained; explicit CLI updates and unmanaged package
 test('GUI install failure restores the original release without querying for a substitute', async t => {
   const gh = github(t, [published(to)]);
   const { manager, calls } = fixture({ install: url => ({ application: url === spec ? 'failed' : 'applied', stage: 'install' }) });
-  const answer = await manager.updateBundle(pkg, to, { registry: null, requestId: 'gui' });
+  const answer = await manager.updateBundle(pkg, to, { registry: 'https://github.com/', requestId: 'gui' });
   assert.equal(answer.restore.application, 'applied');
   assert.equal(gh.mock.callCount(), 1);
   assert.deepEqual(calls.filter(([op]) => op === 'install').map(([, url]) => url), [spec, source]);
