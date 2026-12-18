@@ -355,9 +355,9 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
     globalWorkspace: JSON.stringify(machine.installation.globalWorkspace, null, 2) + '\n',
     webPackage: JSON.stringify(machine.installation.webPackage, null, 2) + '\n',
   };
-  const hotPackages = catalog.packages.filter(item => item.hotUpdate).map(item => item.package);
-  if (hotPackages.length) shared.localPlugins.push({
-    id: 'release-updater', module: 'release-updater.mjs', config: { packages: hotPackages },
+  const profiles = hotUpdateProfiles(catalog);
+  if (Object.keys(profiles).length) shared.localPlugins.push({
+    id: 'release-updater', module: 'release-updater.mjs', config: { profiles },
   });
   const localPlugins = planLocalPlugins(resolveLocalPlugins(shared.localPlugins, machine, { home: deploymentHome }));
   if (localPlugins.length) {
@@ -387,6 +387,16 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
 const releaseUrl = /^https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/[^/]+\/[^/]+\.tgz$/;
 const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 
+export function hotUpdateProfiles(catalog) {
+  const profiles = Object.create(null);
+  for (const item of catalog.packages) {
+    if (!item.hotUpdate) continue;
+    assert.ok(Array.isArray(item.profiles) && item.profiles.length, 'Hot Release bundles require explicit profiles');
+    for (const profile of new Set(item.profiles)) (profiles[profile] ??= []).push(item.package);
+  }
+  return profiles;
+}
+
 export function readDependencyCatalog() {
   const catalog = readYaml(join(root, 'shared/dependencies.yaml'));
   assert.equal(catalog.schemaVersion, 2, 'Dependency catalog requires schemaVersion: 2');
@@ -402,9 +412,10 @@ export function readDependencyCatalog() {
     assert.equal(typeof item.package, 'string', 'Missing package name');
     if (item.hotUpdate !== undefined) {
       assert.equal(typeof item.hotUpdate, 'boolean', 'Invalid hotUpdate flag');
+      // Validate the source policy before candidate previews substitute local tarballs in memory.
+      if (item.hotUpdate) assert.ok(item.scope === 'profile' && item.policy === 'release' && !item.patchOnly,
+        'Hot updates require a profile Release bundle');
       if (item.hotUpdate && item.url) assert.equal(release(item.url)?.version, item.version, `Invalid hot Release asset for ${item.package}`);
-      if (item.hotUpdate) assert.ok(item.scope === 'profile' && item.policy === 'release' && !item.patchOnly
-        && item.profiles?.length === 1 && item.profiles[0] === 'web', 'Hot updates require a Web-only Release bundle');
     }
     if (item.cliDependencyFor !== undefined) {
       assert.equal(item.scope, 'global-override', 'CLI dependencies require a global override');
@@ -416,8 +427,9 @@ export function readDependencyCatalog() {
     if (item.policy === 'release' && item.url !== undefined) assert.match(item.url, releaseUrl, 'Invalid Release URL');
     if (item.policy === 'release' && !item.url) assert.equal(typeof item.reason, 'string', 'Missing asset reason required');
     for (const flag of ['required', 'resetSelectors', 'bundle']) if (item[flag] !== undefined) assert.equal(typeof item[flag], 'boolean', `Invalid dependency flag: ${flag}`);
-    if (item.profiles !== undefined) assert.ok(Array.isArray(item.profiles) && item.profiles.every(p => /^[a-zA-Z0-9_-]+$/.test(p)), 'Invalid profiles');
+    if (item.profiles !== undefined) assert.ok(Array.isArray(item.profiles) && item.profiles.every(p => typeof p === 'string' && /^[a-zA-Z0-9_-]+$/.test(p)), 'Invalid profiles');
   }
+  hotUpdateProfiles(catalog);
   for (const [identity, runtimes] of Object.entries(catalog.verifiedCompatibility ?? {})) {
     const separator = identity.lastIndexOf('@');
     const name = identity.slice(0, separator), version = identity.slice(separator + 1);

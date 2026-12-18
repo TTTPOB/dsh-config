@@ -95,12 +95,22 @@ function hotFixture(t) {
   const catalog = { packages: [{ package: name, scope: 'profile', profiles: ['web'], policy: 'release', version, url, hotUpdate: true }] };
   const options = { catalog, hot: true, runStep: () => assert.fail('hot update ran an installer') };
   const workspace = join(dirname(web), 'pnpm-workspace.yaml');
-  function prepared() {
-    writeJson(workspace, { nodeLinker: 'hoisted', autoInstallPeers: false });
-    mkdirSync(join(dirname(web), 'node_modules'));
-    writeJson(join(dirname(web), 'node_modules/.modules.yaml'), { nodeLinker: 'hoisted' });
+  function prepared(packagePath = web) {
+    const dir = dirname(packagePath);
+    writeJson(join(dir, 'pnpm-workspace.yaml'), { nodeLinker: 'hoisted', autoInstallPeers: false });
+    mkdirSync(join(dir, 'node_modules'));
+    writeJson(join(dir, 'node_modules/.modules.yaml'), { nodeLinker: 'hoisted' });
   }
-  return { machinePath, name, from, version, source, manifest, web, options, workspace, prepared };
+  function addProfile(profile) {
+    const dir = join(machine.deployment.home, 'profiles', profile);
+    const packagePath = join(dir, 'package.json');
+    mkdirSync(dir);
+    writeJson(packagePath, manifest);
+    machine.deployment.profiles[profile] = { packagePath };
+    writeJson(machinePath, machine);
+    return packagePath;
+  }
+  return { machinePath, name, from, version, source, manifest, web, options, workspace, prepared, addProfile };
 }
 
 test('hot preview refuses a layout migration; cold apply preserves workspace settings and installs the hook', async t => {
@@ -117,7 +127,7 @@ test('hot preview refuses a layout migration; cold apply preserves workspace set
   assert.equal(readYaml(workspace).minimumReleaseAge, 42);
   assert.ok(calls.some(argv => argv.includes('--config.node-linker=' + readYaml(workspace).nodeLinker)));
   const home = readYaml(machinePath).deployment.home;
-  const hook = validatePatch(read(join(home, 'cordis.patch.yml'))).find(row => row.entry.config?.packages?.includes(name));
+  const hook = validatePatch(read(join(home, 'cordis.patch.yml'))).find(row => row.entry.config?.profiles?.web?.includes(name));
   assert.ok(existsSync(hook.entry.name));
 });
 
@@ -128,14 +138,17 @@ test('hot apply calls the running manager, confirms activation and reruns doctor
   const cli = parseCommandArguments(['update', machinePath, '--hot', '--apply']);
   assert.ok(cli.hot && cli.apply);
   assert.throws(() => parseCommandArguments(['update', machinePath, '--hot', '--offline']));
+  const { home, hostManifest } = readYaml(machinePath).deployment;
+  const runtimeVersion = readYaml(hostManifest).version;
+  const before = readdirSync(home, { recursive: true });
   let updated = false, checks = 0;
   const calls = [];
   options.doctor = async () => {
     checks++;
     const issues = updated ? [] : [{ profile: 'web', name, status: 'installed-version-mismatch' }];
-    return { checks: [{ profile: 'web', name, installedVersion: updated ? version : from }], issues, blocked: issues.length };
+    return { runtimeVersion, checks: [{ profile: 'web', name, installedVersion: updated ? version : from }], issues, blocked: issues.length };
   };
-  options.rpc = async request => {
+  options.createRpc = () => async request => {
     calls.push(request);
     updated = true;
     return { name, from, version, status: 'applied' };
@@ -147,8 +160,126 @@ test('hot apply calls the running manager, confirms activation and reruns doctor
   assert.equal(checks, 2);
   assert.equal(result.restartRequired, false);
   assert.equal(result.updates[0].version, version);
-  assert.deepEqual(calls, [{ name, from, source, version, spec: url }]);
+  assert.deepEqual(calls, [{ name, from, source, version, spec: url, expectedRuntime: runtimeVersion }]);
+  assert.ok(plan.files.every(file => file.kind === 'installation'));
+  assert.deepEqual(readdirSync(home, { recursive: true }), before);
+  assert.deepEqual(validatePatch(read(join(home, 'cordis.patch.yml'))), []);
+  assert.deepEqual(validatePatch(read(join(dirname(web), 'cordis.patch.yml'))), []);
   assert.equal(read(web), original);
+});
+
+test('config drift alone is a hot no-op, and ordinary previews never classify hot actions', async t => {
+  const { machinePath, web, manifest, name, options, prepared } = hotFixture(t);
+  prepared();
+  const regular = await updateMachine(machinePath, 'ordinary', false, { ...options, hot: false });
+  assert.ok(regular.entries.some(row => row.name === name && row.changed));
+  assert.ok(regular.entries.every(row => !row.action));
+  assert.ok(regular.files.some(file => file.kind === 'local-plugin' && file.changed));
+  manifest.dependencies[name] = url;
+  writeJson(web, manifest);
+  const { home } = readYaml(machinePath).deployment;
+  const instructions = join(home, 'AGENTS.md');
+  writeFileSync(instructions, 'keep');
+  const preview = await updateMachine(machinePath, 'noop', false, options);
+  assert.deepEqual(selectReport(preview).files, []);
+  options.createRpc = () => assert.fail('no-op reached RPC');
+  options.doctor = async () => ({ issues: [{ profile: 'web', name, status: 'missing-built-entry' }], blocked: 1 });
+  await assert.rejects(updateMachine(machinePath, 'broken', true, options), /preflight/);
+  options.doctor = healthy;
+  const result = await updateMachine(machinePath, 'noop', true, options);
+  assert.ok(!existsSync(join(dirname(machinePath), 'generated')));
+  assert.ok(result.noOp && !result.backup);
+  assert.equal(read(instructions), 'keep');
+});
+
+test('hot apply requires a doctor runtime before sending a request', async t => {
+  const { machinePath, name, from, options, prepared } = hotFixture(t);
+  prepared();
+  options.doctor = async () => ({ issues: [], checks: [{ profile: 'web', name, installedVersion: from }] });
+  options.createRpc = () => assert.fail('missing runtime reached RPC');
+  await assert.rejects(updateMachine(machinePath, 'runtime', true, options), /runtime version/);
+  assert.ok(!existsSync(join(dirname(machinePath), 'generated')));
+});
+
+test('a non-Web opt-in controls layout, doctor, socket, and rollback independently of the same Web package', async t => {
+  const { machinePath, web, manifest, name, from, version, options, prepared, addProfile } = hotFixture(t);
+  const profile = 'headless';
+  const packagePath = addProfile(profile);
+  const dir = dirname(packagePath);
+  const { home, hostManifest } = readYaml(machinePath).deployment;
+  options.catalog.packages[0].profiles = [profile];
+  const { rendered } = renderMachine(machinePath, 'profiles', options.catalog);
+  const hook = validatePatch(rendered.home).find(row => row.entry.config?.profiles?.[profile]?.includes(name));
+  assert.deepEqual(hook.entry.config.profiles, { [profile]: [name] });
+  const migration = await updateMachine(machinePath, 'migration', false, options);
+  assert.deepEqual(migration.layoutMigration, [profile]);
+  assert.ok(formatUpdate(selectReport(migration)).includes(`[${profile}]`));
+  prepared(packagePath);
+  const plan = await updateMachine(machinePath, 'prepared', false, options);
+  assert.ok(!plan.cold);
+  assert.deepEqual(plan.entries.filter(row => row.action === 'hot-bundle').map(row => row.profile), [profile]);
+  const runtimeVersion = readYaml(hostManifest).version;
+  options.catalog.verifiedCompatibility = { [`${name}@${version}`]: [runtimeVersion] };
+  const checks = [{ name, profile: 'web', installedVersion: version }, { name, profile, installedVersion: from }];
+  const issue = { profile: 'web', name, status: 'declared-source-mismatch' };
+  const calls = [];
+  options.doctor = async () => calls.length ? healthy() : { runtimeVersion, checks, issues: [issue], blocked: 1 };
+  options.createRpc = address => async request => {
+    calls.push({ address, request });
+    writeJson(packagePath, { ...manifest, dependencies: { [name]: request.spec } });
+    writeJson(join(dir, 'pnpm-workspace.yaml'), { changed: true });
+    return { name, from, version, status: 'applied' };
+  };
+  await assert.rejects(updateMachine(machinePath, 'wrong-profile', true, options), /preflight/);
+  assert.equal(calls.length, 0);
+  issue.profile = profile;
+  const workspace = join(dir, 'pnpm-workspace.yaml');
+  const original = read(workspace);
+  const result = await updateMachine(machinePath, 'live', true, options);
+  assert.deepEqual(calls.map(call => call.address), [{ home, profile }]);
+  assert.equal(calls[0].request.from, from);
+  assert.equal(calls[0].request.expectedRuntime, runtimeVersion);
+  assert.equal(calls[0].request.exemptRuntime, runtimeVersion);
+  assert.equal(result.updates[0].profile, profile);
+  assert.equal(readYaml(packagePath).dependencies[name], url);
+  const installations = [];
+  writeJson(web, { private: true });
+  await rollbackMachine(machinePath, result.backup, { runStep: (argv, cwd) => installations.push(cwd) });
+  assert.deepEqual(installations, [dir]);
+  assert.deepEqual(readYaml(web), { private: true });
+  assert.deepEqual(readYaml(packagePath), manifest);
+  assert.equal(read(workspace), original);
+});
+
+test('each selected profile gets its own request and every request carries the doctor runtime', async t => {
+  const { machinePath, name, from, options, prepared, addProfile } = hotFixture(t);
+  prepared();
+  prepared(addProfile('headless'));
+  const { hostManifest, profiles } = readYaml(machinePath).deployment;
+  const selected = Object.keys(profiles);
+  options.catalog.packages[0].profiles = [];
+  await assert.rejects(updateMachine(machinePath, 'implicit', false, options), /explicit profiles/);
+  options.catalog.packages[0].profiles = selected;
+  const runtimeVersion = readYaml(hostManifest).version;
+  const checks = selected.map(profile => ({ profile, name, installedVersion: from }));
+  options.doctor = async () => ({ runtimeVersion, checks, issues: [], blocked: 0 });
+  const calls = [];
+  options.createRpc = ({ profile }) => async request => {
+    calls.push([profile, request.expectedRuntime]);
+    return { ...request, status: 'applied' };
+  };
+  await updateMachine(machinePath, 'multiple', true, options);
+  assert.deepEqual(calls, selected.map(profile => [profile, runtimeVersion]));
+});
+
+test('a mixed hot and cold package change refuses the entire batch', async t => {
+  const { machinePath, options, prepared } = hotFixture(t);
+  prepared();
+  options.catalog.packages.push({ ...catalog.packages[0] });
+  const plan = await updateMachine(machinePath, 'mixed', false, options);
+  assert.deepEqual(plan.entries.filter(row => row.changed).map(row => row.action).sort(), ['cold', 'hot-bundle']);
+  assert.ok(plan.cold);
+  await assert.rejects(updateMachine(machinePath, 'mixed', true, options), /Cold installation/);
 });
 
 test('hot mode never replaces a disabled bundle or ignores unrelated runtime changes', async t => {

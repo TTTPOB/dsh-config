@@ -12,15 +12,25 @@ const asset = v => `https://github.com/org/demo/releases/download/v${v}/example-
 const source = asset(from);
 const spec = asset(to);
 
+test.beforeEach(t => {
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, spec);
+    return new Response();
+  });
+});
+
 function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, clientModules, dir = '/profile' } = {}) {
   const calls = [];
   const progress = [];
   const current = {
     name: pkg, installed: true, enabled: true, removable: true, official: false, optional: false,
-    availability: 'profile', source, version: from, ...bundle,
+    availability: 'profile', source, version: from, rows: [{ entryId: 'a' }, { entryId: 'b' }], ...bundle,
   };
   const native = { native: true };
   const manager = {
+    async listPlugins() {
+      return current.rows.map(({ entryId }) => ({ entryId, fiberPhase: 'active' }));
+    },
     async listBundles({ names } = {}) {
       return !names || names.includes(current.name) ? [current] : [];
     },
@@ -40,19 +50,20 @@ function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, c
     },
     async installBundle(url, options) {
       calls.push(['install', url, options]);
-      if (install) return install(url);
+      const result = await install?.(url);
+      if (result && result.application !== 'applied') return result;
       current.version = options.expected.version;
       current.source = url;
-      return { application: 'applied', stage: 'enable', version: current.version };
+      return result ?? { application: 'applied', stage: 'enable', version: current.version };
     },
   };
   let dispose;
   apply({
     pluginManager: manager,
-    get: key => ({ hmr, clientModules, profileContext: { dir } })[key],
+    get: key => ({ hmr, clientModules, profileContext: { dir, name: 'test' } })[key],
     effect: register => { dispose = register(); },
     emit: (event, data) => progress.push([event, data]),
-  }, { packages });
+  }, { profiles: { test: packages } });
   return { manager, calls, progress, dispose, native };
 }
 
@@ -63,6 +74,7 @@ function github(t, rows, token) {
   set(token);
   t.after(() => set(previous));
   return t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url === spec) return new Response();
     if (rows instanceof Error) throw rows;
     return typeof rows === 'function' ? rows(url, options) : Response.json(rows);
   });
@@ -147,7 +159,7 @@ test('GUI confirmation rechecks a vanished asset before removal', async t => {
   assert.deepEqual(calls, []);
 });
 
-test('discovery failure is contained; explicit CLI updates and unmanaged packages never query GitHub', async t => {
+test('explicit specs skip failed version discovery and probe only their exact asset', async t => {
   const gh = github(t, new Error('private stderr'));
   const { manager, calls } = fixture();
   const list = await manager.listVersions(pkg);
@@ -164,7 +176,60 @@ test('discovery failure is contained; explicit CLI updates and unmanaged package
     assert.notEqual((await other.manager.listBundles())[0].update, 'registry');
     assert.equal(await other.manager.listVersions(pkg), other.native);
   }
-  assert.equal(gh.mock.callCount(), count);
+  assert.deepEqual(gh.mock.calls.slice(count).map(call => call.arguments[0]), [spec]);
+});
+
+test('anonymous asset probe follows redirects with a deadline and stops before removal on HTTP or network failure', async t => {
+  const { manager, calls } = fixture();
+  const gh = github(t, [published(to)], 'fixture-only');
+  gh.mock.mockImplementation(async url => {
+    if (url !== spec) return Response.json([published(to)]);
+    return new Response('private response', { status: 404 });
+  });
+  const failure = await manager.updateBundle(pkg, to, { registry: 'https://github.com/' });
+  assert.match(failure.result.error.diagnostic, /404/);
+  const [url, options] = gh.mock.calls.at(-1).arguments;
+  assert.equal(url, spec);
+  assert.equal(options.redirect, 'follow');
+  assert.ok(options.signal instanceof AbortSignal);
+  assert.equal(new Headers(options.headers).has('authorization'), false);
+  gh.mock.mockImplementation(async () => { throw new Error('private network error'); });
+  const offline = await manager.updateBundle(pkg, to, { spec });
+  assert.equal(offline.step, 'check');
+  assert.doesNotMatch(JSON.stringify([failure, offline]), /private|fixture-only/);
+  assert.deepEqual(calls, []);
+});
+
+test('GUI refuses missing or inactive rows and verifies activation after replacement and restoration', async () => {
+  for (const rows of [[], [{ entryId: 'a' }, {}]]) {
+    const { manager, calls } = fixture({ bundle: { rows } });
+    assert.equal((await manager.updateBundle(pkg, to, { spec })).step, 'check');
+    assert.deepEqual(calls, []);
+  }
+  const { manager, calls } = fixture();
+  const plugins = manager.listPlugins;
+  manager.listPlugins = async () => {
+    const rows = await plugins();
+    if (calls.length) rows[1].fiberPhase = 'failed';
+    return rows;
+  };
+  const answer = await manager.updateBundle(pkg, to, { spec });
+  assert.equal(answer.result.application, 'failed');
+  assert.equal(answer.restore.application, 'failed');
+  assert.deepEqual(calls.map(([op, target]) => [op, target]), [['remove', pkg], ['install', spec], ['remove', pkg], ['install', source]]);
+});
+
+test('failed cleanup and recovery retain separate categories without external diagnostics', async () => {
+  let removes = 0;
+  const failure = (stage, code) => ({ application: 'failed', stage, error: { code, diagnostic: 'private failure' }, packageResult: { output: 'private output' } });
+  const { manager } = fixture({
+    remove: () => ++removes === 1 ? { application: 'applied' } : failure('remove', 'bundle-in-use'),
+    install: url => url === spec ? failure('enable', 'operation-error') : failure('install', 'already-installed'),
+  });
+  const answer = await manager.updateBundle(pkg, to, { spec });
+  assert.equal(answer.cleanup.error.code, 'bundle-in-use');
+  assert.equal(answer.restore.error.code, 'already-installed');
+  assert.doesNotMatch(JSON.stringify(answer), /private/);
 });
 
 test('GUI install failure restores the original release without querying for a substitute', async t => {
@@ -172,7 +237,7 @@ test('GUI install failure restores the original release without querying for a s
   const { manager, calls } = fixture({ install: url => ({ application: url === spec ? 'failed' : 'applied', stage: 'install' }) });
   const answer = await manager.updateBundle(pkg, to, { registry: 'https://github.com/', requestId: 'gui' });
   assert.equal(answer.restore.application, 'applied');
-  assert.equal(gh.mock.callCount(), 1);
+  assert.deepEqual(gh.mock.calls.map(call => new URL(call.arguments[0]).host), ['api.github.com', 'github.com']);
   assert.deepEqual(calls.filter(([op]) => op === 'install').map(([, url]) => url), [spec, source]);
 });
 
@@ -229,9 +294,20 @@ test('stops on removal refusal and reports a rejected operation without poisonin
   const update = () => manager.updateBundle(pkg, to, { spec });
   const failure = await update();
   assert.equal(failure.step, 'remove');
-  assert.equal(failure.result.error.diagnostic, 'lock timeout');
-  assert.equal((await update()).result, refusal);
+  assert.doesNotMatch(failure.result.error.diagnostic, /lock timeout/);
+  assert.deepEqual((await update()).result, refusal);
   assert.deepEqual(calls, [['remove', pkg], ['remove', pkg]]);
+});
+
+test('an explicit asset ignores the picker registry and strips cancelled package output', async () => {
+  const { manager, calls } = fixture({ install: url => url === spec
+    ? { application: 'cancelled', stage: 'install', packageResult: { output: 'private output' } }
+    : { application: 'applied', stage: 'enable' } });
+  const answer = await manager.updateBundle(pkg, to, { spec, registry: 'https://github.com/' });
+  assert.equal(calls[1][2].registry, undefined);
+  assert.equal(answer.result.application, 'cancelled');
+  assert.equal(answer.restore.application, 'applied');
+  assert.doesNotMatch(JSON.stringify(answer), /private output/);
 });
 
 test('preserves a compatibility refusal or cancellation and restores the exact prior release independently', async () => {
@@ -255,8 +331,9 @@ test('removes a failed activation and reports a failed recovery alongside the or
     throw new Error('offline');
   } });
   const answer = await manager.updateBundle(pkg, to, { spec });
-  assert.equal(answer.result, result);
-  assert.equal(answer.restore.error.diagnostic, 'offline');
+  assert.deepEqual(answer.result, result);
+  assert.equal(answer.restore.application, 'failed');
+  assert.doesNotMatch(answer.restore.error.diagnostic, /offline/);
   assert.deepEqual(calls.map(([op, target]) => [op, target]), [['remove', pkg], ['install', spec], ['remove', pkg], ['install', source]]);
 });
 
@@ -272,6 +349,20 @@ test('a served artifact matching the new package is live; a stale baseline at th
   assert.equal((await update()).result.application, 'applied');
   writeFileSync(path, 'second');
   assert.equal((await update()).result.application, 'restart-required');
+});
+
+test('recovery cannot claim a live restore when the client artifact has disappeared', async () => {
+  let baseline = { path: '/old/client.js' };
+  const { manager } = fixture({
+    clientModules: { artifactBaseline: () => baseline },
+    install(url) {
+      baseline = undefined;
+      return { application: url === spec ? 'failed' : 'applied', stage: 'install' };
+    },
+  });
+  const answer = await manager.updateBundle(pkg, to, { spec });
+  assert.equal(answer.restore.application, 'restart-required');
+  assert.equal(answer.restore.restartReason, 'package-moved');
 });
 
 test('a stale client artifact cannot turn an installed package into a live success', async () => {

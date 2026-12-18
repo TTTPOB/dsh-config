@@ -3,7 +3,7 @@ import { builtinModules } from 'node:module';
 import type { UserConfig } from 'vite';
 
 /** Build one standalone Node ESM plugin without clearing sibling deployable modules. */
-export function pluginConfig(id: string): UserConfig {
+export function pluginConfig(id: string, entry = 'index.ts'): UserConfig {
   return {
     publicDir: false,
     build: {
@@ -12,7 +12,7 @@ export function pluginConfig(id: string): UserConfig {
       emptyOutDir: false,
       minify: false,
       lib: {
-        entry: fileURLToPath(new URL('../' + id + '/src/index.ts', import.meta.url)),
+        entry: fileURLToPath(new URL('../' + id + '/src/' + entry, import.meta.url)),
         formats: ['es'],
         fileName: () => id + '.mjs',
       },

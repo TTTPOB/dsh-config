@@ -93,6 +93,8 @@ Word 的部署源是已提交的 [word.mjs](<../plugins/word.mjs>)；改动 Type
 
 显式 apply 将模块与现有 patch 一同纳入文件备份：先写源文件，再写引用它的 patch；模块单独变化也会应用，无需重复安装 npm 包。新增的本地插件随 patch 热生效；已加载模块的源码变化由 HMR 监听插件目录后热替换，见[热加载边界](<#客户端更新链与热加载边界>)。rollback 恢复原源码，若原文件不存在则删除本次新增文件。删除声明只撤销生成的插件行，不自动删除旧源码文件。凭据文件、用户数据和安装目录中的其他文件不在模块同步范围。
 
+`release-updater` 的源码在 [plugins-src/release-updater](<../plugins-src/release-updater/>)。修改源码或升级 `semver` 后，运行 `pnpm build:release-updater` 和 `pnpm check:plugins`，将生成的 [单文件插件](<../plugins/release-updater.mjs>) 与源码一起交付。`semver` 打包在插件内，不需要在目标 profile 另装，也不从 Host 的间接依赖加载。普通 `update` 部署成品，不在目标机临时构建。
+
 ### pnpm 11 安装规则
 
 这些规则同时适用于正式安装声明、隔离安装与发布消费者测试。
@@ -209,13 +211,30 @@ node scripts/dsh-config.mjs update --machine workstation --hot
 node scripts/dsh-config.mjs update --machine workstation --hot --apply
 ```
 
-**首次准备需要一次正常的冷安装与 Host 切换**，按下节执行，不要在运行中的 Host 上直接应用安装变更。只对已选入热更新试点的 Web profile，配置仓库将该 profile 的 pnpm 工作区设为 `nodeLinker: hoisted`、`autoInstallPeers: false` 并部署本地 `release-updater`。布局影响整个 Web profile，不改全局安装。这两项是上游新建 profile 的默认值，已有配置不会自动补齐；原部署命令使用 `--ignore-workspace`，因此安装时也需要显式传入布局。pnpm 默认的 isolated 布局下，pnpm 换版后 Host 可能仍在发送旧版客户端脚本，即使包管理器和 doctor 均已读到新版本。预览出现布局迁移、CLI 升级、其他安装变化或资产阻塞时，`--hot` 整批停止，不写配置、不自动降级到直接安装。只改配置或本地插件时沿用原有配置部署流程。
+**先看更新范围。** `--hot` 只预览安装变化。加 `--apply` 也只更新组合包，不同步 patch、本地插件（包括 `release-updater` 自身）或全局指令。配置变更另用普通 `update` 预览；若仍有安装变化，按下节安排维护窗口。
 
-`hotUpdate: true` 仅限 `profiles: [web]`、`policy: release` 且不为 `patchOnly` 的包，当前试点是 Mobile Workbench。该标志不启用未选择的包。仅当已安装、已启用、可移除且插件行正在运行时才允许更新；新旧来源须是同一 GitHub 仓库、同资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
+- 布局迁移、CLI 升级、其他需要冷安装的变化或清单缺少精确资产时，整批停止，不自动改走冷安装。
+- 没有待更新的包时，`--hot --apply` 仍会运行 doctor；检查通过后直接结束，不备份、不连接 Host。
 
-预览不连接 Host。应用时 CLI 只连接目标 Home 下的 Unix socket `$DSH_HOME/run/release-updater/<profile>.sock`（当前试点为 `web.sock`）。插件随支持 HMR 的 Host 启动监听，目录权限 `0700`、socket 权限 `0600`，卸载时关闭。无需 systemd 或 Web 登录；远端请先 SSH 到目标机再执行。每个 Home 和 profile 只运行一个更新服务。连接失败不会启动 Host 或改走冷安装；请求发出后若结果未知，先核对安装和激活状态再重试。
+**首次启用**按下节冷安装并切换 Host，部署 `release-updater` 及其按 profile 分组的白名单。已有试点从旧版 `packages` 配置迁移时，先用普通 `update` 同步插件和新配置 `profiles`；旧格式不会启用更新服务。选用试点包的 profile 需要 `nodeLinker: hoisted` 和 `autoInstallPeers: false`；这会改变整个 profile 的安装布局，不改全局安装。沿用 pnpm 默认的 isolated 布局时，换版后即使 doctor 已读到新版，Host 仍可能发送旧版客户端脚本。
 
-安装前检查来源、版本、激活状态和清单中的精确兼容授权。Hook 调用 Plugin Manager 卸载再安装，安装失败时尝试恢复原 URL；`restored` 表示本次更新失败但原插件已恢复，`restore-failed` 表示恢复未确认。`restart-required` 不是热更新成功。每次成功都回读插件行和版本，整批结束后重跑 doctor；多包串行，失败不回退先前已完成的包。doctor 核对磁盘安装，不代替浏览器验收。
+[依赖清单](<../shared/dependencies.yaml>)用 `hotUpdate: true` 和显式 `profiles` 指定允许更新的包与 profile，限 `scope: profile`、`policy: release` 且非 `patchOnly`。当前只开放 `web` 的 Mobile Workbench（`dsh-web-mobile`）。其他 profile 即使装了同名包也不自动纳入。包须已选用、已安装、已启用、可移除且插件行正在运行。新旧来源须为同一 GitHub 仓库、同一资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件。
+
+**预览不连接 Host。** 应用时，CLI 连接目标 Home 下的 Unix socket `$DSH_HOME/run/release-updater/<profile>.sock`（试点为 `web.sock`）。插件随支持 HMR 的 Host 启动监听，目录权限 `0700`、socket 权限 `0600`，卸载时关闭。每个 Home 和 profile 只运行一个更新服务。无需 systemd 或 Web 登录；连接失败不会启动 Host。
+
+**应用前检查。** CLI 将 doctor 读到的运行时版本随请求发给目标 profile。更新插件从运行中 Host 的包解析表读取安装层 `@deepseek-ai/dsh-app-boot` 的版本；查不到或与请求不符时拒绝换版。精确兼容豁免也必须匹配这个运行时。即使磁盘上的 CLI 已升级，也要先确认服务已切换到目标版本。
+
+**卸载前检查。** CLI 和插件页共用同一更新队列。更新插件匿名 GET 目标 Release URL，跟随重定向，收到响应头后取消读取正文，超时 20 秒。不可达时保留现有包；成功仅说明下载入口可达，不验证完整制品。随后再次核对当前包和插件行，再由 Plugin Manager 卸载、安装。
+
+**如何判断结果：**
+
+- 安装后回读来源、版本和插件行；涉及客户端资源时，还对照 Host 的 `artifactBaseline` 检查脚本位置与文件状态。`restart-required` 不算热更新成功。仍需在原页面核对新版行为。
+- 新版安装失败或取消、激活未确认时，更新插件尝试重装原 URL。CLI 的 `restored` 表示换版失败、旧版恢复已确认；`restore-failed` 表示无法确认恢复，保留备份并检查 Host。若另有 `cleanup` 错误，一并核对残留安装。
+- CLI 多包串行，后续失败不回退先前已成功的包；整批成功后再运行 doctor。
+
+CLI 在换版前备份受影响 profile 的 `package.json`、`pnpm-lock.yaml`、`pnpm-workspace.yaml` 和 `compatibility.json`。如需用本次备份执行 `rollback`，先按维护流程停止相关 Host；回滚只重装备份涉及的 profile，不重装全局包。
+
+**断连后先核对再重试。** CLI 断开或更新插件卸载时，尚在排队的 socket 请求取消；已开始修改的更新会继续执行或尝试恢复。请求发出后若连接空闲超时（5 分钟）、断连或响应无效，CLI 无法判断结果。先在运行中的 Host 核对包来源、版本和插件行状态，再用 doctor 检查磁盘安装，勿直接重发。
 
 #### 从 Web 插件页手动更新
 
@@ -224,6 +243,8 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 若遇到匿名限流，可以等配额恢复，或在 **Web Host 进程的环境** 中设置 `DSH_RELEASE_GITHUB_TOKEN`（只需读取目标仓库 Releases 的权限）。使用 systemd 时，通过服务的私有 `EnvironmentFile` 注入，在下次启动时生效；不要把 token 写进清单、patch 或仓库。令牌只用于向 `api.github.com` 查询版本，不参与 pnpm 下载；私有制品下载鉴权不在此功能范围内。
 
 插件页沿用原生版本选择器，实际来源仍为 GitHub Release。列表过滤草稿、不匹配的制品及不高于当前版本的发布；GitHub 预发布和带 SemVer 预发布后缀的版本都归入预发布。确认时重新查询，目标消失或查询失败不会卸载现用版本。列表仅按资产名匹配，不预下载验证兼容性；实际安装由 Plugin Manager 校验包名、版本、Bundle 和兼容性，失败尝试恢复旧包。需要新构建脚本批准的包不走这条路径。
+
+**升级 DSH 时复验版本选择器。** `release-updater` 在 `listBundles` 中为符合条件的包标记 `update: 'registry'`，借用 Web 原生版本选择器；`listVersions` 提供 GitHub 版本，`updateBundle` 处理确认。升级后在隔离环境确认试点包能打开选择器、确认时仍按 Release URL 安装、普通包继续走原生流程。若上游改变标记、返回结构或确认参数，先复查这三个接口，不要把 Release URL 改成 npm 来源。
 
 手动更新只修改当前 Web profile，不回写 `shared/dependencies.yaml`。若决定保留新版，请把清单同步到相同的精确版本和资产 URL。否则 doctor 会报告差异，`--hot` 不会降级，但后续普通冷安装仍以清单为准。
 

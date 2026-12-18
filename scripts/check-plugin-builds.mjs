@@ -12,7 +12,7 @@ try {
   process.exit(1);
 }
 
-for (const id of ['word', 'powerpoint']) {
+for (const id of ['word', 'powerpoint', 'release-updater']) {
   const directory = await mkdtemp(join(tmpdir(), 'dsh-plugin-build-'));
   try {
     await build({

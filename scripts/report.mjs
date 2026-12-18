@@ -98,9 +98,10 @@ export function formatUpdate(report, verbose = false) {
   if (report.noOp && !verbose) return '✓ 无需更新';
   const heading = report.apply ? (report.noOp ? '✓ 无需更新' : report.restartRequired ? '✓ 安装完成' : '✓ 更新完成') : '更新预览';
   const lines = [`${heading} · ${report.input}${report.hot ? ' · 热更新' : ''}`];
-  if (report.layoutMigration) lines.push('Web profile：切换到 hoisted 安装布局（需要一次冷安装）');
+  if (report.hot) lines.push('仅更新已启用的 Release bundle，不部署配置、本地插件或 AGENTS.md。');
+  for (const profile of report.layoutMigration ?? []) lines.push(`[${profile}] 切换到 hoisted 安装布局（需要一次冷安装）`);
   if (report.hot && (report.blocked || report.cold)) lines.push('! 存在阻塞或需要冷安装的变化，--hot 不执行任何写入。');
-  for (const update of report.updates ?? []) lines.push(`✓ ${update.name} ${update.from} → ${update.version} · 已激活`);
+  for (const update of report.updates ?? []) lines.push(`✓ [${update.profile}] ${update.name} ${update.from} → ${update.version} · 已激活`);
   if (!report.apply || verbose || changed.length || blocked.length) {
     lines.push(`依赖：${changed.length} 项声明变化，${unchanged} 项不变，${unmanaged} 项非受管保留，${blocked.length} 项阻塞`);
   }
