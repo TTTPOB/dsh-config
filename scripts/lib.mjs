@@ -263,21 +263,47 @@ export function indentYaml(value, spaces) {
   return YAML.stringify(value).trimEnd().split('\n').map(line => line ? pad + line : line).join('\n');
 }
 
-/** Remove top-level rows whose identity is listed, preserving expression tags. */
+export function bundledPackages(catalog) {
+  return (catalog?.packages ?? [])
+    .filter(item => item.bundle && !item.patchOnly)
+    .map(item => item.package);
+}
+
+function matchingBundledPackage(name, packages) {
+  if (typeof name !== 'string' || !packages?.length) return undefined;
+  return packages.find(pkg => name === pkg || name.startsWith(pkg + '/'));
+}
+
+/** Remove top-level rows or individual insert entries whose id is listed, preserving expression tags. */
 export function dropRows(text, ids) {
   if (!ids?.length) return text;
   const document = YAML.parseDocument(text, { customTags: [rawJsTag] });
   assert.ok(!document.errors.length && YAML.isSeq(document.contents), 'Invalid patch YAML');
   const drop = new Set(ids);
-  document.contents.items = document.contents.items.filter(row => !rowIdentity(row.toJSON()).some(id => drop.has(id)));
+  document.contents.items = document.contents.items.filter(row => {
+    if (!YAML.isMap(row)) return true;
+    const id = row.get('id');
+    if (id !== undefined && drop.has(id)) return false;
+    const insert = row.get('insert');
+    if (YAML.isSeq(insert)) {
+      const before = insert.items.length;
+      insert.items = insert.items.filter(entry => {
+        const entryId = YAML.isMap(entry) ? entry.get('id') : undefined;
+        return entryId === undefined || !drop.has(entryId);
+      });
+      return before === 0 || insert.items.length > 0;
+    }
+    return true;
+  });
   return document.toString();
 }
 
 /**
  * Append live rows the template does not produce, so hand-edited or UI-owned rows survive
- * an apply. Row ids listed in retire are removed instead. Returns the ids it kept and removed.
+ * an apply. Row ids listed in retire are removed instead. Insert entries whose module name
+ * belongs to a non-patchOnly bundle package are dropped without touching id overrides.
  */
-export function preserveLiveRows(renderedText, liveText, retire = []) {
+export function preserveLiveRows(renderedText, liveText, retire = [], bundled = []) {
   const rendered = parseYaml(renderedText);
   assert.ok(Array.isArray(rendered), 'Expected rendered patch list');
   const renderedIds = new Set(rendered.flatMap(rowIdentity));
@@ -302,10 +328,12 @@ export function preserveLiveRows(renderedText, liveText, retire = []) {
       const entries = row.get('insert');
       entries.items = entries.items.filter(entry => {
         const entryId = YAML.isMap(entry) ? entry.get('id') : undefined;
-        if (entryId === undefined) return true;
-        if (retire.includes(entryId)) { retired.push(entryId); return false; }
-        if (renderedIds.has(entryId)) return false;
-        preserved.push(entryId); return true;
+        const entryName = YAML.isMap(entry) ? entry.get('name') : undefined;
+        if (entryId !== undefined && retire.includes(entryId)) { retired.push(entryId); return false; }
+        if (entryId !== undefined && renderedIds.has(entryId)) return false;
+        if (matchingBundledPackage(entryName, bundled)) { retired.push(entryId ?? entryName); return false; }
+        if (entryId !== undefined) preserved.push(entryId);
+        return true;
       });
       if (entries.items.length) kept.push(row);
       continue;

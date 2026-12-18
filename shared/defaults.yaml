@@ -93,14 +93,6 @@ rowOps:
       - team-collaboration-notes
       - ptc-string-guidance
       - provider-prompt
-      - session-tools
-      - workspace-envrc
-      - workspace-envrc-integration
-      - web-fetch-firecrawl
-  web:
-    retire:
-      - better-sidebar
-      - dsh-visualize
 defaults:
   quota:
     provider: klaude-cl

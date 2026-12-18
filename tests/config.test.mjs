@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, existsSync, mkdtempSync, mkdirSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { root, parseYaml, readYaml, validateMachine, validatePatch, renderMachine, resolveDependencyTargets, parseCommandArguments, resolveMachineArgument, resolvesFromProfile, preserveLiveRows, homeRetiredRows, webRetiredRows } from '../scripts/lib.mjs';
+import { root, parseYaml, readYaml, readDependencyCatalog, bundledPackages, dropRows, validateMachine, validatePatch, renderMachine, resolveDependencyTargets, parseCommandArguments, resolveMachineArgument, resolvesFromProfile, preserveLiveRows, homeRetiredRows, webRetiredRows } from '../scripts/lib.mjs';
 
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'dsh-config-test-'));
@@ -247,8 +247,9 @@ ${['agent-team', 'private-obsolete', 'private-kept'].map(id => `    - { id: ${id
   assert.deepEqual(rows.filter(({ entry }) => entry.id === 'agent-team').map(row => row.operation), ['patch']);
 });
 
-test('workspace envrc loads from its bundle while retiring stale home inserts and keeping overlay patch-only', () => {
+test('workspace envrc loads from its bundle while filtering stale home inserts by module name and keeping overlay patch-only', () => {
   const machine = readYaml(example);
+  const bundled = bundledPackages(readDependencyCatalog());
   const webPackage = {
     private: true,
     dependencies: {
@@ -269,35 +270,83 @@ test('workspace envrc loads from its bundle while retiring stale home inserts an
   for (const id of ['workspace-envrc', 'workspace-envrc-integration']) {
     assert.ok(!homeRows.includes(id), 'Unexpected envrc patch row ' + id);
   }
-  const live = '- insert:\n' + ['workspace-envrc', 'workspace-envrc-integration', 'private-kept'].map(id => '    - { id: ' + id + ', name: fixture }').join('\n') + '\n';
-  const result = preserveLiveRows(rendered.home, live, homeRetiredRows(machine));
-  assert.deepEqual(result.retired, ['workspace-envrc', 'workspace-envrc-integration']);
-  assert.deepEqual(result.preserved, ['private-kept']);
+  const live = [
+    '- insert:',
+    '    - { id: workspace-envrc, name: dsh-workspace-envrc }',
+    '    - { id: workspace-envrc-integration, name: dsh-workspace-envrc/integration }',
+    '    - { id: private-kept, name: fixture }',
+    '- id: workspace-envrc',
+    '  config: { enabled: true }',
+    '',
+  ].join('\n');
+  const first = preserveLiveRows(rendered.home, live, homeRetiredRows(machine), bundled);
+  assert.deepEqual(first.retired, ['workspace-envrc', 'workspace-envrc-integration']);
+  assert.deepEqual(first.preserved, ['private-kept', 'workspace-envrc']);
+  assert.equal(preserveLiveRows(rendered.home, first.text, homeRetiredRows(machine), bundled).text, first.text);
 });
 
-test('shared web retire merges with machine retire and drops migrated bundle inserts from live patches', () => {
+test('web retire merges shared and machine entries while bundled filtering drops only legacy inserts and keeps id overrides', () => {
   const machine = readYaml(example);
-  machine.rowOps = { web: { retire: ['machine-obsolete', 'better-sidebar'] } };
-  const merged = webRetiredRows(machine);
-  for (const id of ['better-sidebar', 'dsh-visualize', 'machine-obsolete']) {
-    assert.ok(merged.includes(id), 'Expected retired web row ' + id);
-  }
-  assert.equal(new Set(merged).size, merged.length, 'Expected deduplicated retired web ids');
+  const bundled = bundledPackages(readDependencyCatalog());
+  machine.rowOps = { web: { retire: ['machine-obsolete', 'shared-obsolete'] } };
+  const merged = webRetiredRows(machine, { rowOps: { web: { retire: ['shared-obsolete', 'other-shared'] } } });
+  assert.deepEqual(merged, ['shared-obsolete', 'other-shared', 'machine-obsolete']);
   const { rendered } = renderMachine(example, 'web-retire-migration', undefined, { stage: false });
-  const live = '- insert:\n' + ['better-sidebar', 'dsh-visualize', 'machine-obsolete', 'private-kept'].map(id => '    - { id: ' + id + ', name: fixture }').join('\n') + '\n';
-  const result = preserveLiveRows(rendered.web, live, merged);
-  assert.deepEqual(result.retired, ['better-sidebar', 'dsh-visualize', 'machine-obsolete']);
-  assert.deepEqual(result.preserved, ['private-kept']);
+  const live = [
+    '- insert:',
+    '    - { id: better-sidebar, name: dsh-better-sidebar }',
+    '    - { id: dsh-visualize, name: "@nagi-ovo/dsh-visualize" }',
+    '    - { id: machine-obsolete, name: fixture }',
+    '    - { id: private-kept, name: fixture }',
+    '- id: better-sidebar',
+    '  config: { collapsed: true }',
+    '- id: dsh-visualize',
+    '  disabled: true',
+    '',
+  ].join('\n');
+  const first = preserveLiveRows(rendered.web, live, webRetiredRows(machine), bundled);
+  assert.deepEqual(first.retired, ['better-sidebar', 'dsh-visualize', 'machine-obsolete']);
+  assert.deepEqual(first.preserved, ['private-kept', 'better-sidebar', 'dsh-visualize']);
+  const rows = validatePatch(first.text);
+  assert.ok(!rows.some(row => row.operation === 'insert' && ['better-sidebar', 'dsh-visualize', 'machine-obsolete'].includes(row.entry.id)));
+  assert.deepEqual(rows.find(row => row.entry.id === 'better-sidebar')?.entry, { id: 'better-sidebar', config: { collapsed: true } });
+  assert.deepEqual(rows.find(row => row.entry.id === 'dsh-visualize')?.entry, { id: 'dsh-visualize', disabled: true });
+  assert.ok(rows.some(row => row.operation === 'insert' && row.entry.id === 'private-kept'));
+  assert.equal(preserveLiveRows(rendered.web, first.text, webRetiredRows(machine), bundled).text, first.text);
 });
 
-test('shared home retire drops legacy web-fetch-firecrawl from live patches without blocking unmigrated checks', () => {
+test('dropRows removes only retired entries from a mixed insert group', () => {
+  const input = [
+    '- insert:',
+    '    - { id: retired-one, name: old-plugin }',
+    '    - { id: kept-one, name: keep-plugin }',
+    '- insert:',
+    '    - { id: retired-only, name: another-old }',
+    '- id: retired-override',
+    '  disabled: true',
+    '',
+  ].join('\n');
+  const out = dropRows(input, ['retired-one', 'retired-only', 'retired-override']);
+  assert.deepEqual(validatePatch(out).map(row => row.entry.id), ['kept-one']);
+});
+
+test('legacy web-fetch-firecrawl insert is dropped by module name in home while keeping unrelated inserts and overrides', () => {
   const machine = readYaml(example);
-  assert.ok(homeRetiredRows(machine).includes('web-fetch-firecrawl'));
+  const bundled = bundledPackages(readDependencyCatalog());
+  assert.ok(!homeRetiredRows(machine).includes('web-fetch-firecrawl'));
   const { rendered } = renderMachine(example, 'firecrawl-retire-migration', undefined, { stage: false });
-  const live = '- insert:\n    - { id: web-fetch-firecrawl, name: "@firecrawl/dsh-firecrawl/fetch" }\n    - { id: private-kept, name: fixture }\n';
-  const result = preserveLiveRows(rendered.home, live, homeRetiredRows(machine));
-  assert.deepEqual(result.retired, ['web-fetch-firecrawl']);
-  assert.deepEqual(result.preserved, ['private-kept']);
+  const live = [
+    '- insert:',
+    '    - { id: web-fetch-firecrawl, name: "@firecrawl/dsh-firecrawl/fetch" }',
+    '    - { id: private-kept, name: fixture }',
+    '- id: firecrawl',
+    '  config: { search: { enabled: false } }',
+    '',
+  ].join('\n');
+  const first = preserveLiveRows(rendered.home, live, homeRetiredRows(machine), bundled);
+  assert.deepEqual(first.retired, ['web-fetch-firecrawl']);
+  assert.deepEqual(first.preserved, ['private-kept', 'firecrawl']);
+  assert.equal(preserveLiveRows(rendered.home, first.text, homeRetiredRows(machine), bundled).text, first.text);
 });
 
 test('upgrading a managed tools row replaces obsolete configuration instead of preserving it', () => {
