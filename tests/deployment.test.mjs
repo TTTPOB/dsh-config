@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, statSync, readdirSync, existsSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, basename, dirname, relative } from 'node:path';
-import { root, readYaml, resolveDependencyTargets, parseCommandArguments, planAgentsMd, validatePatch, renderMachine as render } from '../scripts/lib.mjs';
+import { root, readYaml, resolveDependencyTargets, parseCommandArguments, planAgentsMd, preserveLiveRows, validatePatch, renderMachine as render } from '../scripts/lib.mjs';
 import { deploymentTargets, updateMachine as update, rollbackMachine, isolatedTest, runStep, verifiedPairs, grantVerifiedCompatibility } from '../scripts/deployment.mjs';
 import { selectReport, formatUpdate, formatDoctor, summarizeAgentsMd, validationMessage } from '../scripts/report.mjs';
 
@@ -294,14 +294,64 @@ test('hotUpdateProfiles limits hot updates and gating to selected profiles while
   const hook = homePatch.find(row => row.entry.id === 'release-updater');
   assert.deepEqual(hook.entry.config.profiles, { web: [name] });
   assert.deepEqual(hook.entry.config.gatedPackages, [name]);
-  const redactOverride = homePatch.find(row => row.entry.id === 'secret-redact');
-  assert.equal(redactOverride.insert, undefined, 'home patch must override secret-redact instead of duplicating insert');
-  assert.ok(redactOverride.entry.config?.statistical?.minLength > 0);
+  const redactRows = homePatch.filter(row => row.entry.id === 'secret-redact');
+  assert.equal(redactRows.length, 1, 'home patch must contain exactly one secret-redact row');
+  assert.equal(redactRows[0].operation, 'patch', 'home patch must override secret-redact instead of inserting it');
+  assert.ok(redactRows[0].entry.config?.statistical?.minLength > 0);
   // Confirm hot update targets only web even when headless is also behind.
   writeJson(webPath, { ...webManifest, dependencies: { [name]: source } });
   const plan = await updateMachine(machinePath, 'web-only-hot', false, options);
   assert.deepEqual(plan.entries.filter(row => row.changed).map(row => [row.profile, row.action]), [['web', 'hot-bundle']]);
   assert.ok(!plan.cold);
+});
+
+test('apply deduplicates legacy live secret-redact insert rows while keeping unrelated inserts', async t => {
+  const { machinePath, options, name, version, prepared } = hotFixture(t);
+  const targetUrl = options.catalog.packages[0].url;
+  prepared();
+  const { home } = readYaml(machinePath).deployment;
+  const homePatchPath = join(home, 'cordis.patch.yml');
+  writeFileSync(homePatchPath, `- insert:
+    - id: secret-redact
+      name: dsh-secret-redact
+      config:
+        statistical:
+          minLength: 999
+    - id: site-kept
+      name: custom-site-plugin
+`);
+  options.catalog.packages[0] = {
+    package: name, scope: 'profile', required: true, bundle: true, policy: 'release',
+    version, url: targetUrl, hotUpdate: true, hotUpdateProfiles: ['web'], hotUpdateGate: true,
+  };
+  const applied = await updateMachine(machinePath, 'dedupe-secret-redact', true, {
+    ...options, hot: false, doctor: healthy, runStep: () => {},
+  });
+  const patchFile = applied.files.find(file => file.path === homePatchPath);
+  assert.ok(!patchFile.preserved.includes('secret-redact'), 'legacy secret-redact insert must not be preserved');
+  assert.deepEqual(patchFile.preserved, ['site-kept']);
+  const homePatch = validatePatch(read(homePatchPath));
+  const redactRows = homePatch.filter(row => row.entry.id === 'secret-redact');
+  assert.equal(redactRows.length, 1, 'live patch must not end up with duplicate secret-redact rows');
+  assert.equal(redactRows[0].operation, 'patch', 'surviving secret-redact row must be the override patch row');
+  assert.ok(redactRows[0].entry.config?.statistical?.minLength > 0);
+  assert.ok(homePatch.some(row => row.operation === 'insert' && row.entry.id === 'site-kept'));
+  // Second apply stays idempotent.
+  await updateMachine(machinePath, 'dedupe-secret-redact-repeat', true, {
+    ...options, hot: false, doctor: healthy, runStep: () => {},
+  });
+  const repeatRows = validatePatch(read(homePatchPath)).filter(row => row.entry.id === 'secret-redact');
+  assert.equal(repeatRows.length, 1);
+  assert.equal(repeatRows[0].operation, 'patch');
+  // Standalone legacy insert wrapper is also dropped completely when secret-redact is its sole entry.
+  const standalone = preserveLiveRows(
+    read(homePatchPath),
+    `- insert:\n    - id: secret-redact\n      name: dsh-secret-redact\n      config:\n        statistical:\n          minLength: 999\n`,
+  );
+  assert.ok(!standalone.preserved.includes('secret-redact'));
+  const standaloneRows = validatePatch(standalone.text).filter(row => row.entry.id === 'secret-redact');
+  assert.equal(standaloneRows.length, 1);
+  assert.equal(standaloneRows[0].operation, 'patch');
 });
 
 test('a mixed hot and cold package change refuses the entire batch', async t => {
