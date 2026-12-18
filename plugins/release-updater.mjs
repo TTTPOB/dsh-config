@@ -1,6 +1,7 @@
 import { realpathSync, statSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import { createRequire } from 'node:module';
+import childProcess from 'node:child_process';
 
 export const name = 'release-updater';
 export const inject = ['pluginManager'];
@@ -32,6 +33,41 @@ export function releaseTarget(source, spec, version) {
   const target = release(spec);
   return !!current && !!target && current.repo === target.repo && current.asset === target.asset
     && target.version === version && semver.gt(version, current.version);
+}
+
+// Keep GitHub's API response out of the installation path. gh handles authentication and pagination.
+async function githubReleases(bundle, signal) {
+  const { repo } = release(bundle.source);
+  const query = `.[] | select(.draft == false) | [.tag_name, .published_at, .prerelease,
+    [.assets[] | select(.state == "uploaded") | .browser_download_url]] | @json`;
+  let output;
+  try {
+    const args = ['api', '--hostname', 'github.com', '--paginate', `repos/${repo}/releases?per_page=100`, '--jq', query];
+    output = await new Promise((resolve, reject) => {
+      childProcess.execFile('gh', args, { signal, timeout: 20000, encoding: 'utf8' },
+        (error, stdout) => error ? reject(error) : resolve(stdout.trim()));
+    });
+  } catch (error) {
+    // Do not forward gh's stderr or credentials through the RPC.
+    if (signal?.aborted) throw new Error('GitHub Release check cancelled');
+    throw new Error(error.code === 'ENOENT' ? 'GitHub CLI (gh) not found on Host' : `Cannot read GitHub Releases for ${repo}; check gh auth status and network`);
+  }
+  const releases = [];
+  for (const line of output ? output.split('\n') : []) {
+    const [tag, publishedAt, preview, assets] = JSON.parse(line);
+    if (!tag.startsWith('v')) continue;
+    const version = tag.slice(1);
+    const spec = assets.find(url => releaseTarget(bundle.source, url, version));
+    if (spec) releases.push({ version, spec, publishedAt, prerelease: preview || !!semver.prerelease(version) });
+  }
+  return releases.sort((a, b) => semver.rcompare(a.version, b.version));
+}
+
+function refused(bundle, to, diagnostic) {
+  return {
+    from: bundle.version, to, step: 'check',
+    result: { changed: false, application: 'failed', stage: 'install', target: bundle.name, error: { code: 'operation-error', diagnostic } },
+  };
 }
 
 async function settled(stage, target, operation) {
@@ -97,32 +133,78 @@ export function apply(ctx, config) {
   const packages = new Set(config.packages);
   ctx.effect(() => {
     const manager = ctx.pluginManager;
-    const descriptor = Object.getOwnPropertyDescriptor(manager, 'updateBundle');
-    const original = manager.updateBundle;
+    const native = {
+      listBundles: manager.listBundles,
+      listVersions: manager.listVersions,
+      updateBundle: manager.updateBundle,
+    };
+    const optedIn = pkg => packages.has(pkg) && !!ctx.get('hmr');
+    function eligible(bundle) {
+      return bundle?.installed && bundle.enabled && bundle.removable && !bundle.official && !bundle.optional
+        && bundle.availability === 'profile' && !bundle.readOnlyReason && !bundle.error
+        && bundle.version && release(bundle.source)?.version === bundle.version;
+    }
+    async function installed(pkg) {
+      const bundles = await native.listBundles.call(manager, { names: [pkg] });
+      return bundles.find(item => item.name === pkg);
+    }
+    // The existing Web client uses this flag to expose its version picker. Keep the real source URL.
+    async function listBundles(...args) {
+      const bundles = await native.listBundles.apply(this, args);
+      return bundles.map(bundle => optedIn(bundle.name) && eligible(bundle) ? { ...bundle, update: 'registry' } : bundle);
+    }
+    async function listVersions(...args) {
+      const [pkg, , signal] = args;
+      const bundle = optedIn(pkg) && await installed(pkg);
+      if (!eligible(bundle)) return native.listVersions.apply(this, args);
+      try {
+        const releases = await githubReleases(bundle, signal);
+        const versions = releases.map(({ version, prerelease, publishedAt }) => ({
+          version, prerelease, publishedAt, tags: [], bundle: true,
+        }));
+        return { status: 'listed', installed: bundle.version, registry: null, attempts: [], versions, omitted: 0 };
+      } catch (error) {
+        return { status: 'refused', problem: 'network', reason: error.message, attempts: [] };
+      }
+    }
     let pending = Promise.resolve();
     function updateBundle(...args) {
       const [pkg, version, options] = args;
-      const delegate = () => original.apply(this, args);
-      // Build approvals must be recorded before removal; only native updates can do so.
-      if (!packages.has(pkg) || !options?.spec || options.approvedBuilds !== undefined || !ctx.get('hmr')) return delegate();
+      const delegate = () => native.updateBundle.apply(this, args);
+      // A null registry is the picker round-trip. Explicit specs from dsh-config stay offline until install.
+      if (!optedIn(pkg) || (!options?.spec && options?.registry !== null) || options.approvedBuilds !== undefined) return delegate();
       const run = pending.then(async () => {
-        const bundles = await manager.listBundles({ names: [pkg] });
-        const bundle = bundles.find(item => item.name === pkg);
-        if (!bundle?.installed || !bundle.enabled || !bundle.removable || bundle.official || bundle.optional
-          || bundle.availability !== 'profile' || bundle.readOnlyReason || bundle.error
-          || !releaseTarget(bundle.source, options.spec, version) || release(bundle.source).version !== bundle.version) {
-          return delegate();
+        const bundle = await installed(pkg);
+        if (!eligible(bundle)) return delegate();
+        if (options.spec !== undefined) {
+          if (!releaseTarget(bundle.source, options.spec, version)) return delegate();
+          return replace(ctx, manager, bundle, version, options);
         }
-        return replace(ctx, manager, bundle, version, options);
+        // Recheck the asset before removal, even if the UI still has an earlier listing.
+        let target;
+        try {
+          target = (await githubReleases(bundle)).find(item => item.version === version);
+        } catch (error) {
+          return refused(bundle, version, error.message);
+        }
+        if (!target) return refused(bundle, version, 'GitHub Release asset no longer available; check versions again');
+        return replace(ctx, manager, bundle, version, { ...options, spec: target.spec });
       });
       pending = run.catch(() => {});
       return run;
     }
-    Object.defineProperty(manager, 'updateBundle', { configurable: true, writable: true, value: updateBundle });
+    const hooks = { listBundles, listVersions, updateBundle };
+    const previous = {};
+    for (const [key, value] of Object.entries(hooks)) {
+      previous[key] = Object.getOwnPropertyDescriptor(manager, key);
+      Object.defineProperty(manager, key, { configurable: true, writable: true, value });
+    }
     return () => {
-      if (Object.getOwnPropertyDescriptor(manager, 'updateBundle')?.value !== updateBundle) return;
-      if (descriptor) Object.defineProperty(manager, 'updateBundle', descriptor);
-      else delete manager.updateBundle;
+      for (const [key, value] of Object.entries(hooks)) {
+        if (Object.getOwnPropertyDescriptor(manager, key)?.value !== value) continue;
+        if (previous[key]) Object.defineProperty(manager, key, previous[key]);
+        else delete manager[key];
+      }
     };
   });
 }

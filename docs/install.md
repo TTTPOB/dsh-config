@@ -217,6 +217,14 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
 安装前检查来源、版本、激活状态和清单中的精确兼容授权。Hook 调用 Plugin Manager 卸载再安装，安装失败时尝试恢复原 URL；`restored` 表示本次更新失败但原插件已恢复，`restore-failed` 表示恢复未确认。`restart-required` 不是热更新成功。每次成功都回读插件行和版本，整批结束后重跑 doctor；多包串行，失败不回退先前已完成的包。doctor 核对磁盘安装，不代替浏览器验收。
 
+#### 从 Web 插件页手动更新
+
+日常仍用配置清单。偶尔想试新版时，打开「插件」，选择已启用的试点组合包，在版本列表中检查更新、选版本并确认。前提是已完成上面的冷安装，且 **运行 Web Host 的用户** 能在服务环境中执行 `gh api` 访问 GitHub；浏览器所在的电脑不需要安装 `gh`。检查失败时先在 Host 上核对 `gh auth status` 和网络。`dsh-config` 指定精确 URL 的更新不调用 `gh`。
+
+插件页沿用原生版本选择器，实际来源仍为 GitHub Release。列表过滤草稿、不匹配的制品及不高于当前版本的发布；GitHub 预发布和带 SemVer 预发布后缀的版本都归入预发布。确认时重新查询，目标消失或查询失败不会卸载现用版本。列表仅按资产名匹配，不预下载验证兼容性；实际安装由 Plugin Manager 校验包名、版本、Bundle 和兼容性，失败尝试恢复旧包。需要新构建脚本批准的包不走这条路径。
+
+手动更新只修改当前 Web profile，不回写 `shared/dependencies.yaml`。若决定保留新版，请把清单同步到相同的精确版本和资产 URL。否则 doctor 会报告差异，`--hot` 不会降级，但后续普通冷安装仍以清单为准。
+
 #### 已知项：pnpm 跨主版本升级时复验安装与回滚
 
 安装布局由 pnpm 切换，dsh-config 不自行搬移依赖。pnpm 11.24.0 在临时小项目中通过了无交互终端（TTY）的 `isolated → hoisted → isolated` 连续安装测试。这只验证了该版本的布局切换，不代表完整 Web profile 的回滚已验证，也不能推断下一主版本行为相同。

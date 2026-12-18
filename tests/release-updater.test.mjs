@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import childProcess from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,8 +22,13 @@ function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, c
   };
   const native = { native: true };
   const manager = {
-    async listBundles({ names }) {
-      return names.includes(current.name) ? [current] : [];
+    async listBundles({ names } = {}) {
+      return !names || names.includes(current.name) ? [current] : [];
+    },
+    async listVersions(...args) {
+      assert.equal(this, manager);
+      calls.push(['versions', ...args]);
+      return native;
     },
     async updateBundle(...args) {
       assert.equal(this, manager);
@@ -50,6 +56,85 @@ function fixture({ bundle = {}, packages = [pkg], hmr = true, remove, install, c
   }, { packages });
   return { manager, calls, progress, dispose, native };
 }
+
+function github(t, rows) {
+  return t.mock.method(childProcess, 'execFile', (command, args, options, done) => {
+    if (rows instanceof Error) return done(rows);
+    done(null, rows.map(row => JSON.stringify(row)).join('\n'));
+  });
+}
+
+const published = (version, ...urls) => [`v${version}`, '2026-10-01T00:00:00Z', false, urls.length ? urls : [asset(version)]];
+
+test('GUI lists only newer artifacts of the installed repository and passes a confirmed asset to native install', async t => {
+  const rows = [published(from), published(to), published('1.0.2'), published('1.0.10'),
+    published('2.0.0', asset('2.0.0').replace('example-demo-', 'other-')),
+    published('3.0.0', asset('3.0.0').replace('/org/', '/another/')),
+    published('4.0.0', asset('5.0.0')), published('6.0.0', 'SHA256SUMS')];
+  rows[2][2] = true;
+  const gh = github(t, rows);
+  const { manager, calls, dispose } = fixture();
+  const [bundle] = await manager.listBundles({});
+  assert.equal(bundle.update, 'registry');
+  assert.equal(bundle.source, source);
+  assert.equal(gh.mock.callCount(), 0);
+  const signal = new AbortController().signal;
+  const list = await manager.listVersions(pkg, {}, signal);
+  assert.equal(list.status, 'listed');
+  assert.equal(list.installed, from);
+  assert.deepEqual(list.versions.map(v => [v.version, v.prerelease]), [['1.0.10', false], ['1.0.2', true], [to, true]]);
+  const [command, args, options] = gh.mock.calls[0].arguments;
+  assert.equal(command, 'gh');
+  assert.ok(args.includes('repos/org/demo/releases?per_page=100'));
+  assert.equal(options.signal, signal);
+  const answer = await manager.updateBundle(pkg, to, { registry: list.registry, requestId: 'gui' });
+  assert.equal(answer.result.application, 'applied');
+  assert.deepEqual(calls.map(([op, value]) => [op, value]), [['remove', pkg], ['install', spec]]);
+  assert.equal(calls[1][2].requestId, 'gui');
+  dispose();
+  assert.equal((await manager.listBundles())[0].update, undefined);
+  assert.equal((await manager.listVersions(pkg)).native, true);
+});
+
+test('GUI confirmation rechecks a vanished asset before removal', async t => {
+  const rows = [published(to)];
+  github(t, rows);
+  const { manager, calls } = fixture();
+  const list = await manager.listVersions(pkg);
+  rows.pop();
+  const answer = await manager.updateBundle(pkg, list.versions[0].version, { registry: list.registry });
+  assert.equal(answer.step, 'check');
+  assert.equal(answer.result.changed, false);
+  assert.deepEqual(calls, []);
+});
+
+test('discovery failure is contained; explicit CLI updates and unmanaged packages never require gh', async t => {
+  const gh = github(t, new Error('private stderr'));
+  const { manager, calls } = fixture();
+  const list = await manager.listVersions(pkg);
+  assert.equal(list.status, 'refused');
+  assert.doesNotMatch(list.reason, /private stderr/);
+  const failure = await manager.updateBundle(pkg, to, { registry: null });
+  assert.equal(failure.step, 'check');
+  assert.deepEqual(calls, []);
+  const count = gh.mock.callCount();
+  assert.equal((await manager.updateBundle(pkg, to, { spec })).result.application, 'applied');
+  for (const opts of [{ hmr: false }, { packages: [] }, { bundle: { source: 'npm:other', update: 'git' } }]) {
+    const other = fixture(opts);
+    assert.notEqual((await other.manager.listBundles())[0].update, 'registry');
+    assert.equal(await other.manager.listVersions(pkg), other.native);
+  }
+  assert.equal(gh.mock.callCount(), count);
+});
+
+test('GUI install failure restores the original release without querying for a substitute', async t => {
+  const gh = github(t, [published(to)]);
+  const { manager, calls } = fixture({ install: url => ({ application: url === spec ? 'failed' : 'applied', stage: 'install' }) });
+  const answer = await manager.updateBundle(pkg, to, { registry: null, requestId: 'gui' });
+  assert.equal(answer.restore.application, 'applied');
+  assert.equal(gh.mock.callCount(), 1);
+  assert.deepEqual(calls.filter(([op]) => op === 'install').map(([, url]) => url), [spec, source]);
+});
 
 test('only matching pinned releases of the same artifact advance by SemVer precedence', () => {
   assert.ok(releaseTarget(source, spec, to));
