@@ -3,21 +3,31 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { root, readYaml, readDependencyCatalog, bundledPackages, renderMachine, resolveDependencyTargets, validatePatch, homeRetiredRows, preserveLiveRows } from '../scripts/lib.mjs';
+import { root, readYaml, readDependencyCatalog, bundledPackages, hotUpdateProfiles, renderMachine, resolveDependencyTargets, validatePatch, homeRetiredRows, preserveLiveRows } from '../scripts/lib.mjs';
 
 const recoveryName = 'dsh-claude-image-recovery';
 const sessionToolsName = 'dsh-session-tools';
 
-test('hot-update host bundles join existing web profile bundles without touching headless', () => {
+test('claude-image-recovery installs on every managed profile from empty deps while hot updates stay web-only', () => {
+  const realCatalog = readDependencyCatalog();
+  const realRecovery = realCatalog.packages.find(item => item.package === recoveryName);
+  assert.equal(realRecovery.required, true);
+  assert.equal(realRecovery.bundle, true);
+  assert.equal(realRecovery.profiles, undefined);
+  assert.deepEqual(realRecovery.hotUpdateProfiles, ['web']);
+  assert.ok(hotUpdateProfiles(realCatalog).web.includes(recoveryName));
+  assert.ok(!Object.entries(hotUpdateProfiles(realCatalog)).some(([profile, list]) => profile !== 'web' && list.includes(recoveryName)));
+
   const catalog = {
     packages: [
       {
         package: recoveryName,
         scope: 'profile',
-        profiles: ['web'],
+        required: true,
         policy: 'release',
         bundle: true,
         hotUpdate: true,
+        hotUpdateProfiles: ['web'],
         version: '0.2.0',
         url: 'https://github.com/example/recovery/releases/download/v0.2.0/dsh-claude-image-recovery-0.2.0.tgz',
       },
@@ -36,7 +46,6 @@ test('hot-update host bundles join existing web profile bundles without touching
   const installation = {
     webPackage: {
       dependencies: {
-        [recoveryName]: 'https://github.com/example/recovery/releases/download/v0.1.1/dsh-claude-image-recovery-0.1.1.tgz',
         [sessionToolsName]: 'https://github.com/example/session-tools/releases/download/v0.12.0/dsh-session-tools-0.12.0.tgz',
       },
       dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } },
@@ -57,8 +66,18 @@ test('hot-update host bundles join existing web profile bundles without touching
   ]);
   assert.equal(ready.profiles.web.dependencies[recoveryName], catalog.packages[0].url);
   assert.equal(ready.profiles.web.dependencies[sessionToolsName], catalog.packages[1].url);
-  assert.deepEqual(ready.profiles.headless.dependencies, {});
-  assert.deepEqual(ready.profiles.headless.dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless']);
+  assert.equal(ready.profiles.headless.dependencies[recoveryName], catalog.packages[0].url);
+  assert.deepEqual(ready.profiles.headless.dsh.profile.bundles, ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', recoveryName]);
+  assert.deepEqual({ ...hotUpdateProfiles(catalog) }, { web: [recoveryName, sessionToolsName] });
+});
+
+test('examples/claude-image-recovery-machine.yaml selects the recovery bundle even without prior dependency', () => {
+  const catalog = readDependencyCatalog();
+  const recovery = catalog.packages.find(item => item.package === recoveryName);
+  const { rendered } = renderMachine(join(root, 'examples/claude-image-recovery-machine.yaml'), 'cir-example', catalog, { stage: false });
+  const webPackage = JSON.parse(rendered.webPackage);
+  assert.equal(webPackage.dependencies[recoveryName], recovery.url);
+  assert.ok(webPackage.dsh.profile.bundles.includes(recoveryName));
 });
 
 test('rendered home patch overrides claude-image-recovery by id, drops session-tools insert, and keeps agy-image-recovery', t => {

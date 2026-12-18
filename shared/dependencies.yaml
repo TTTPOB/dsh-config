@@ -247,12 +247,13 @@ packages:
     version: 0.2.0-fork6
     url: https://github.com/TTTPOB/dsh-firecrawl/releases/download/v0.2.0-fork6/firecrawl-dsh-firecrawl-0.2.0-fork6.tgz
   - package: dsh-claude-image-recovery
-    hotUpdate: true
     scope: profile
-    profiles:
+    required: true
+    bundle: true
+    hotUpdate: true
+    hotUpdateProfiles:
       - web
     policy: release
-    bundle: true
     version: 0.2.0
     url: https://github.com/TTTPOB/dsh-claude-image-recovery/releases/download/v0.2.0/dsh-claude-image-recovery-0.2.0.tgz
   - package: dsh-progressive-tools
