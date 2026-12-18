@@ -151,6 +151,12 @@ NODE_OPTIONS=--max-old-space-size=4096 node --test tests/goal-policy.test.mjs
 
 运行 `node --test tests/stream-loop-guard.test.mjs` 验证检测和重试。设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 package.json 路径后，同一测试还会用真实 Loader 跑进程内 AgentLoop；不启动 Host、不调用真实模型。
 
+## agy 图片超限恢复
+
+[agy-image-recovery.mjs](<agy-image-recovery.mjs>) 只处理 `providers` 白名单内的 `agy-gateway`。网关在生成前返回 `image_repair_required` 时，插件核对本次请求的图片数量、位置和内容摘要，用一条原生 `image/offload` 事件卸载指定图片，再重发一次。原始附件保留，后续请求沿用卸载结果。代理必须保留错误码和消息；无法核对图片、会话已变化或网关报告 `image_repair_unavailable` 时不会自动重发。
+
+插件与 [网关集成目录](https://github.com/TTTPOB/agy-responses-gateway/tree/f234988/integration/dsh-plugins) 的同名单文件同步；升级时在网关仓库跑图片恢复测试，再逐字节核对部署副本。
+
 ## agy 中断恢复
 
 [agy-interrupt-guard.mjs](<agy-interrupt-guard.mjs>) 在 Host 层挂载一次，使用 `config: {}`。当 `agy-gateway` 返回不可重试的 `generation_interrupted`（SSE 或 HTTP 409）且原因为 `interrupted` 或 `empty_output` 时，插件在重试前写入一条来源为 `agy-interrupt-guard` 的用户消息提示模型继续，并返回 `{ kind: 'retry' }`；未知原因和其他提供方交给下游处理。

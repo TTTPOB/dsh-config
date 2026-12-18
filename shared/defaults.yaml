@@ -28,6 +28,10 @@ localPlugins:
   - id: run-code-description-default
     module: run-code-description-default.mjs
     config: {}
+  - id: agy-image-recovery
+    module: agy-image-recovery.mjs
+    config:
+      providers: [agy-gateway]
   - id: agy-interrupt-guard
     module: agy-interrupt-guard.mjs
     config: {}
