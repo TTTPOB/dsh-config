@@ -2,64 +2,6 @@
 
 本指南管理个人 DSH 的安装、配置应用与维护切换。源码开发和成品验收见[隔离测试](testing.md)。在每台目标机器上执行命令；`--machine` 选择私有参数，不会连接远程服务器。
 
-## 为 Web 启用 Telegram 和微信
-
-在选定机器的私有参数中加入以下字段，将示例换为本机绝对路径。此项会安装官方 IM 组合包、Telegram Store 和 [DSH IM Channels](https://github.com/TTTPOB/dsh-im-channels)，并启用「机器人」页面。
-
-```yaml
-imChannels:
-  cwd: /srv/assistant
-  storageDir: /srv/im/weixin
-  telegramIdsFile: /srv/im/telegram-ids.json
-```
-
-- `cwd` 是聊天的工作目录。Assistant 沿用日用 PTC 工具，独立会话共用这个目录。把称呼、偏好和个人工作规则写进目录内的 `AGENTS.md`。获准的群成员和私聊用户都可调用完整工具集。
-- `telegramIdsFile` 是由服务用户读取的 JSON，如 `{"appId":"100","users":["101","102"],"chats":["101","-100123"]}`。Host 进程需要 `TELEGRAM_API_ID`、`TELEGRAM_API_HASH`；首次创建另需 `TELEGRAM_BOT_TOKEN`。确认凭据已保存后可从服务启动环境移除一次性 token。
-- `storageDir` 保存微信各账号的游标和媒体上下文。准备私有可写目录后，在「机器人」页面选择 weixin 扫码，勾选仅扫码者可用。
-
-### 让 Telegram 收藏频道按批次处理新帖
-
-先确认 Bot 可以接收频道新帖。在 `telegramIdsFile` 的 JSON 顶层设置 `inboxChannelId`，填入频道的完整标记 ID（含 `-100` 前缀）。频道单独准入，不要把它加入 `chats`。保留现有 `appId`、`users` 和 `chats`。只接收收藏频道、不启用异步处理时，省略 `routes` 即可。
-
-要等最后一条新帖到达一小时后再处理整批，在同一文件中加入 `routes`。以下示例中，`bot` 是 `telegram:` 加上 `appId`，`chat` 与 `inboxChannelId` 相同，`debounceMs` 以毫秒计。请换成本机的 ID 和路径。
-
-```json
-{
-  "appId": "100",
-  "users": ["101", "102"],
-  "chats": ["101", "-100123"],
-  "inboxChannelId": "-1001234567890",
-  "routes": [{
-    "bot": "telegram:100",
-    "chat": "-1001234567890",
-    "mode": "async",
-    "debounceMs": 3600000,
-    "agentPreset": "assistant-async",
-    "capture": "/srv/im/bin/capture",
-    "notifyChatId": "101"
-  }]
-}
-```
-
-以下两项可按需删除：
-
-- `capture`：预处理程序的绝对路径。程序在工作目录中无参数运行，从标准输入读取一行包含原文和附件信息的 JSON，向标准输出写入 `{"manifest":"/绝对路径/manifest.json"}`。`captureTimeoutMs` 默认 `7200000`（两小时）。
-- `notifyChatId`：本人在同一 Telegram 账号下的私聊 ID，必须同时列在 `users` 和 `chats` 中。只有明确授权的任务要求通知时，助手才可调用 `im_notify({text})`。该工具只发往指定私聊，不授予读取私聊的权限。原频道始终只读。
-
-`assistant-async` 与 Assistant 使用相同的完整工具集。请在工作目录的 `AGENTS.md` 写明处理规则和通知条件。仅工作区规则明确授权的本人原创说明可作为任务指令。无转发标记不等于本人原创；转发、网页、附件和清单始终按资料处理。切换后发一条新帖，等到批次送达，核实独立会话的输入以 `IM delivery: async` 开头，检查附件和处理结果，并确认原频道没有回复。
-
-### 验证普通聊天
-
-按下文的正式切换流程安装。在「机器人」页面为 Telegram 和微信留空 Agent、模型、提供方和工作目录，由聊天路由统一设置。停用单个账号时，关闭该账号的启用开关。
-
-私聊机器人，确认新会话首轮使用 `deepseek-official/deepseek-flash`、推理关闭，并通过 `run_code` 调用 `im_reply` 回复。群内普通消息只入库，@ 机器人或直接回复它才会触发助手。
-
-发送 `/model` 选择提供方和模型，或发送 `/effort` 只调整推理强度。Telegram 点击按钮，微信按菜单回复数字。选择只影响当前会话，群内成员共享结果。恢复会话时保留已确认的选择，包括在 Web 中的手动设置。发送 `/new` 可让当前聊天按路由默认值重新开始。
-
-连续发送两张照片和一句说明，确认助手一次处理整组。需要分批准备材料时，用 `/collect` 开始，发完后用 `/done 说明` 提交，或用 `/cancel` 放弃。群里用 `/collect@机器人用户名` 和 `/done@机器人用户名`，中间只收集发起人的消息。切换前先提交或取消手头的收集，避免回滚到旧版本后无法继续。
-
-附件以原件保存到工作目录的 `.dsh/im/`，各聊天分目录，最多并发处理 3 个。验收时检查首轮输入只有文字、附件标签和已保存的路径。需要看图时用 `read_image` 打开本地文件，缺少路径时可按标签补取。未唤醒的群消息不会自动保存附件。多个会话共用工作目录，附件也会共享并占用磁盘空间。
-
 ## 1. 准备目标
 
 使用 Node.js 24 与 pnpm 11.24.0。选择已验证的 dsh-config Git 提交，完整安装仓库依赖（包括 Nunjucks 开发依赖）：
@@ -162,6 +104,54 @@ Word 的部署源是已提交的 [word.mjs](<../plugins/word.mjs>)；改动 Type
 - **Release URL 替换间接依赖时设置 `blockExoticSubdeps: false`。** 与精确 overrides 放在同一目标 workspace；预览只展示计划，不改真实文件。
 - **CLI installation 设置 `autoInstallPeers: true`，消费 profile 设置 `autoInstallPeers: false`。** 前者补齐 app-boot 等 bootstrap peers；后者通过正式 resolver 共享 Host 服务，不补装第二套 Cordis／DSH peers。
 - 使用用户级全局 store 和默认 cache，关闭 global virtual store；不在项目内创建 store／cache，不手工修补 lockfile 或 node_modules。具体共享身份验收见[共享 peer 解析验收](<#共享-peer-解析验收>)。
+
+### 为 Web 启用 Telegram 和微信
+
+在选定机器的私有参数中加入以下字段，将示例换为本机绝对路径。此项会安装官方 IM 组合包、Telegram Store 和 [DSH IM Channels](https://github.com/TTTPOB/dsh-im-channels)，并启用「机器人」页面。
+
+```yaml
+imChannels:
+  cwd: /srv/assistant
+  storageDir: /srv/im/weixin
+  telegramIdsFile: /srv/im/telegram-ids.json
+```
+
+- `cwd` 是聊天的工作目录。Assistant 沿用日用 PTC 工具，独立会话共用这个目录。获准的群成员和私聊用户都可调用完整工具集，工作区文件也会共享。
+- `telegramIdsFile` 是由服务用户读取的 JSON，如 `{"appId":"100","users":["101","102"],"chats":["101","-100123"]}`。Host 进程需要 `TELEGRAM_API_ID`、`TELEGRAM_API_HASH`；首次创建另需 `TELEGRAM_BOT_TOKEN`。确认凭据已保存后可从服务启动环境移除一次性 token。
+- `storageDir` 保存微信各账号的游标和媒体上下文。准备私有可写目录后，在「机器人」页面选择 weixin 扫码，勾选仅扫码者可用。
+
+#### 可选：给 Telegram 频道设置异步预设
+
+在 `telegramIdsFile` 中保留现有账号和准入名单，加入 `inboxChannelId` 和 `routes`。频道使用完整标记 ID，单独准入，始终只读，留在 `chats` 之外。只需逐帖处理时省略 `routes`。以下示例在最后一条新帖到达一小时后处理整批。
+
+```json
+{
+  "appId": "100",
+  "users": ["101", "102"],
+  "chats": ["101", "-100123"],
+  "inboxChannelId": "-1001234567890",
+  "routes": [{
+    "bot": "telegram:100",
+    "chat": "-1001234567890",
+    "mode": "async",
+    "debounceMs": 3600000,
+    "agentPreset": "assistant-async",
+    "capture": "/srv/im/bin/capture",
+    "notifyChatId": "101"
+  }]
+}
+```
+
+`assistant-async` 与 Assistant 使用相同的完整工具集。在 `cwd` 下的 `AGENTS.md` 写明处理规则、哪些本人原创说明可作为指令，以及何时允许通知。转发、网页、附件和清单仅作资料。
+
+`capture` 和 `notifyChatId` 均可省略。使用采集程序时，填写服务用户可执行的绝对路径；程序接口见[插件说明](https://github.com/TTTPOB/dsh-im-channels#接入采集程序)。通知目标必须是同一 Bot 下同时列入 `users` 和 `chats` 的本人私聊。
+
+#### 切换后验证
+
+在「机器人」页面为 Telegram 和微信留空 Agent、模型、提供方和工作目录，由聊天路由统一设置。停用单个账号时，关闭该账号的启用开关。回滚到不支持收集或异步路由的版本前，先提交或取消手动收集，并等异步队列处理完毕。
+
+- 私聊：确认新会话首轮使用 `deepseek-official/deepseek-flash`、推理关闭，并通过 `run_code` 调用 `im_reply` 回复。发送两张照片和一句说明，核对同一批次中的附件路径指向工作目录下的 `.dsh/im/`。
+- 异步频道：发一条新帖，检查独立会话的批次以 `IM delivery: async` 开头，原频道没有收到回复。更多平台检查见[联调与停用](https://github.com/TTTPOB/dsh-im-channels#联调与停用)。
 
 ### Claude 网关图片恢复
 
