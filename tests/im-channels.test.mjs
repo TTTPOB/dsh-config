@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readYaml, renderMachine, root, validatePatch } from '../scripts/lib.mjs';
+import { homeRetiredRows, preserveLiveRows, readYaml, renderMachine, root, validatePatch } from '../scripts/lib.mjs';
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'im-channels-'));
@@ -16,7 +16,7 @@ function fixture(t) {
     writeFileSync(path, JSON.stringify({ ...machine, imChannels }));
     const { rendered } = renderMachine(path, 'nas', undefined, { stage: false });
     const entries = text => validatePatch(text).map(row => row.entry);
-    return { home: entries(rendered.home), web: entries(rendered.web) };
+    return { home: entries(rendered.home), web: entries(rendered.web), homeText: rendered.home };
   }
   return { channels, render };
 }
@@ -31,9 +31,27 @@ test('IM routes to a separate daily-tool preset without changing the Web default
   const daily = before.home.find(row => row.config?.id === 'standard-ptc');
   const tools = row => row.config.plugins.filter(plugin => plugin.id !== 'persona');
   assert.deepEqual(tools(assistant), tools(daily));
-  assert.deepEqual(home.filter(row => row !== assistant && row.id !== 'im-assistant-model'), before.home);
+  assert.deepEqual(home.filter(row => row !== assistant), before.home);
   assert.deepEqual(web.filter(row => !row.id.startsWith('im-')), before.web);
   assert.ok(!before.web.some(row => row.id.startsWith('im-')));
+});
+
+test('upgrading a live home patch retires the old model hook even when IM stays enabled', t => {
+  const { channels, render } = fixture(t);
+  const live = `- insert:
+    - id: im-assistant-model
+      name: /plugins/im-assistant-model.mjs
+    - id: personal
+      name: /plugins/personal.mjs
+`;
+  for (const imChannels of [channels, undefined]) {
+    const { homeText } = render(imChannels);
+    const merged = preserveLiveRows(homeText, live, homeRetiredRows({ imChannels }));
+    assert.deepEqual(merged.retired, ['im-assistant-model']);
+    assert.deepEqual(merged.preserved, ['personal']);
+    assert.deepEqual(validatePatch(merged.text).map(row => row.entry.id),
+      [...validatePatch(homeText).map(row => row.entry.id), 'personal']);
+  }
 });
 
 test('the two connectors use independent paths and Telegram loads current IDs only at activation', t => {

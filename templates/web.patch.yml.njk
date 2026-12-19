@@ -56,6 +56,8 @@
         agentPreset: assistant
         provider: deepseek-official
         model: deepseek-flash
+        initialEffort: 'off'
+        batching: { textMs: 100, slowGapMs: 2000 }
         cwd: [[ machine.imChannels.cwd | quote ]]
     - id: im-telegram-store
       name: '@deepseek-ai/dsh-im-telegram-store'

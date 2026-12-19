@@ -375,7 +375,7 @@ export function preserveLiveRows(renderedText, liveText, retire = [], bundled = 
 // Retire stale home patch inserts without disabling the base and web bundle rows.
 export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
   return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? []),
-    ...(machine.imChannels ? [] : ['preset-assistant', 'im-assistant-model'])])];
+    'im-assistant-model', ...(machine.imChannels ? [] : ['preset-assistant'])])];
 }
 
 // Retire stale web patch inserts while keeping unrelated private and UI-owned rows.
@@ -444,7 +444,6 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
   if (Object.keys(profiles).length) shared.localPlugins.push({
     id: 'release-updater', module: 'release-updater.mjs', config: { profiles },
   });
-  if (machine.imChannels) shared.localPlugins.push({ id: 'im-assistant-model', module: 'im-assistant-model.mjs', config: {} });
   const localPlugins = planLocalPlugins(resolveLocalPlugins(shared.localPlugins, machine, { home: deploymentHome }));
   if (localPlugins.length) {
     // Local modules live outside the profile directory, which HMR's recomposition does not compare; watch their

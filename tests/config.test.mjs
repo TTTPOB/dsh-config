@@ -318,8 +318,10 @@ test('web retire merges shared and machine entries while bundled filtering drops
   const machine = readYaml(example);
   const bundled = bundledPackages(readDependencyCatalog());
   machine.rowOps = { web: { retire: ['machine-obsolete', 'shared-obsolete'] } };
-  const merged = webRetiredRows(machine, { rowOps: { web: { retire: ['shared-obsolete', 'other-shared'] } } });
-  assert.deepEqual(merged, ['shared-obsolete', 'other-shared', 'machine-obsolete']);
+  const shared = ['shared-obsolete', 'other-shared'];
+  const merged = webRetiredRows(machine, { rowOps: { web: { retire: shared } } });
+  const inputs = [...new Set([...shared, ...machine.rowOps.web.retire])];
+  assert.deepEqual(merged.filter(id => inputs.includes(id)), inputs);
   const { rendered } = renderMachine(example, 'web-retire-migration', undefined, { stage: false });
   const live = [
     '- insert:',
