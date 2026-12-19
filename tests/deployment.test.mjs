@@ -271,7 +271,7 @@ test('each selected profile gets its own request and every request carries the d
   assert.deepEqual(calls, selected.map(profile => [profile, runtimeVersion]));
 });
 
-test('hotUpdateProfiles limits hot updates and gating to selected profiles and forces cold when another profile is also behind', async t => {
+test('hotUpdateProfiles limits hot updates to selected profiles and forces cold when another profile is also behind', async t => {
   const { machinePath, name, from, version, source, options, prepared, addProfile } = hotFixture(t);
   const targetUrl = options.catalog.packages[0].url;
   prepared();
@@ -280,7 +280,7 @@ test('hotUpdateProfiles limits hot updates and gating to selected profiles and f
   const { home } = readYaml(machinePath).deployment;
   options.catalog.packages[0] = {
     package: name, scope: 'profile', required: true, bundle: true, policy: 'release',
-    version, url: targetUrl, hotUpdate: true, hotUpdateProfiles: ['web'], hotUpdateGate: true,
+    version, url: targetUrl, hotUpdate: true, hotUpdateProfiles: ['web'],
   };
   await updateMachine(machinePath, 'shared-cold', true, { ...options, hot: false, doctor: healthy, runStep: () => {} });
   const webPath = readYaml(machinePath).deployment.profiles.web.packagePath;
@@ -293,7 +293,6 @@ test('hotUpdateProfiles limits hot updates and gating to selected profiles and f
   const homePatch = validatePatch(read(join(home, 'cordis.patch.yml')));
   const hook = homePatch.find(row => row.entry.id === 'release-updater');
   assert.deepEqual(hook.entry.config.profiles, { web: [name] });
-  assert.deepEqual(hook.entry.config.gatedPackages, [name]);
   const redactRows = homePatch.filter(row => row.entry.id === 'secret-redact');
   assert.equal(redactRows.length, 1, 'home patch must contain exactly one secret-redact row');
   assert.equal(redactRows[0].operation, 'patch', 'home patch must override secret-redact instead of inserting it');
@@ -331,7 +330,7 @@ test('apply deduplicates legacy live secret-redact insert rows while keeping unr
 `);
   options.catalog.packages[0] = {
     package: name, scope: 'profile', required: true, bundle: true, policy: 'release',
-    version, url: targetUrl, hotUpdate: true, hotUpdateProfiles: ['web'], hotUpdateGate: true,
+    version, url: targetUrl, hotUpdate: true, hotUpdateProfiles: ['web'],
   };
   const applied = await updateMachine(machinePath, 'dedupe-secret-redact', true, {
     ...options, hot: false, doctor: healthy, runStep: () => {},

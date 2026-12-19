@@ -409,10 +409,8 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
     webPackage: JSON.stringify(machine.installation.webPackage, null, 2) + '\n',
   };
   const profiles = hotUpdateProfiles(catalog);
-  const gatedPackages = hotUpdateGatedPackages(catalog);
   if (Object.keys(profiles).length) shared.localPlugins.push({
-    id: 'release-updater', module: 'release-updater.mjs',
-    config: { profiles, ...(gatedPackages.length ? { gatedPackages } : {}) },
+    id: 'release-updater', module: 'release-updater.mjs', config: { profiles },
   });
   const localPlugins = planLocalPlugins(resolveLocalPlugins(shared.localPlugins, machine, { home: deploymentHome }));
   if (localPlugins.length) {
@@ -453,10 +451,6 @@ export function hotUpdateProfiles(catalog) {
   return profiles;
 }
 
-export function hotUpdateGatedPackages(catalog) {
-  return [...new Set(catalog.packages.filter(item => item.hotUpdate && item.hotUpdateGate).map(item => item.package))];
-}
-
 export function readDependencyCatalog() {
   const catalog = readYaml(join(root, 'shared/dependencies.yaml'));
   assert.equal(catalog.schemaVersion, 2, 'Dependency catalog requires schemaVersion: 2');
@@ -489,10 +483,6 @@ export function readDependencyCatalog() {
     for (const flag of ['required', 'resetSelectors', 'bundle']) if (item[flag] !== undefined) assert.equal(typeof item[flag], 'boolean', `Invalid dependency flag: ${flag}`);
     if (item.profiles !== undefined) assert.ok(Array.isArray(item.profiles) && item.profiles.every(p => typeof p === 'string' && /^[a-zA-Z0-9_-]+$/.test(p)), 'Invalid profiles');
     if (item.hotUpdateProfiles !== undefined) assert.ok(Array.isArray(item.hotUpdateProfiles) && item.hotUpdateProfiles.every(p => typeof p === 'string' && /^[a-zA-Z0-9_-]+$/.test(p)), 'Invalid hotUpdateProfiles');
-    if (item.hotUpdateGate !== undefined) {
-      assert.equal(typeof item.hotUpdateGate, 'boolean', 'Invalid hotUpdateGate flag');
-      if (item.hotUpdateGate) assert.ok(item.hotUpdate, 'Hot update gate requires hotUpdate');
-    }
   }
   hotUpdateProfiles(catalog);
   for (const [identity, runtimes] of Object.entries(catalog.verifiedCompatibility ?? {})) {
