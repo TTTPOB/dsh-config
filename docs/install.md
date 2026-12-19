@@ -241,7 +241,9 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
    运行中的 Host 会通过文件监听自动热重载，无需重启。
 
-`webDisabled: true` 的机器（如 `nas`）由 `templates/web.patch.yml.njk` 自动将 `firecrawl` 的 `search.enabled` 与 `fetch.enabled` 均置为 `false`，该行不注入 `web` 并保持 `active`。在 `render`、`check` 与 `update`（含 `--hot`）阶段，若私有补丁仍残留 `@firecrawl/dsh-firecrawl` 的 `- insert:` 行，配置检查会直接报错并阻止继续。
+**Exa 搜索与抓取：** 共用 `localPlugins` 部署 [exa-web](<../plugins/README.md>)，模板把 `web` 行的 `searchProvider` 固定为 `exa`。`fetchProvider` 由机器参数 `webFetchProvider` 选择，可取 `firecrawl`（省略时的默认值）或 `exa`。搜索固定走 Exa，没有自动回退，所以每台启用 Web 的机器都要配置 key，否则模型看不到可用的 `web_search`。key 和 Firecrawl 一样写进 `$DSH_HOME/.credentials.yaml` 的 `refs.EXA_API_KEY`，也可以放在启动环境变量里；Host 每次请求重新读取，无需重启。从 Exa MCP 迁移的机器，要删掉私有补丁里的 MCP 行、`web` 和 `tool-web` 的禁用行，并把这些 id 写进 `rowOps.<层>.retire`。原因是 apply 会保留模板不再生成的旧行，只删私有参数不够。
+
+`webDisabled: true` 的机器由 `templates/web.patch.yml.njk` 自动将 `firecrawl` 的 `search.enabled` 与 `fetch.enabled` 均置为 `false`，该行不注入 `web` 并保持 `active`。在 `render`、`check` 与 `update`（含 `--hot`）阶段，若私有补丁仍残留 `@firecrawl/dsh-firecrawl` 的 `- insert:` 行，配置检查会直接报错并阻止继续。
 
 [依赖清单](<../shared/dependencies.yaml>)用 `hotUpdate: true` 和显式 `profiles`（或用于收窄热更新范围的 `hotUpdateProfiles`）指定允许更新的包与 profile，限 `scope: profile`、`policy: release` 且非 `patchOnly`；具体已开放包列表以该清单为准，不在文档重复抄写。其他 profile 即使装了同名包也不自动纳入。包须已选用、已安装、已启用、可移除且插件行正在运行。新旧来源须为同一 GitHub 仓库、同一资产前缀的 `releases/download/v<版本>/<前缀>-<版本>.tgz`，只向前更新；预发布标识内的连续数字按数值比较（如 `fork10` 高于 `fork9`，`fork1-rc.1` 介于 `fork1` 与 `fork2` 之间）。原生重装会把包移到已选列表末尾，仅纳入顺序无关、可短暂卸载的插件；`dsh-workspace-envrc` 保留 Bundle 但只走冷更新：换版期间 shell 包裹会短暂缺失，而换版保护不属于 `release-updater` 的职责。`dsh-secret-redact` 保留 Bundle 但不进入热更新白名单、只走冷更新：换版门控的 reject 会吞掉窗口期内的输入，且跨换版的在途工具调用会丢失已还原凭据值的记录。
 

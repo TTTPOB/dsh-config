@@ -73,6 +73,9 @@ localPlugins:
   - id: image-compression
     module: image-compression.mjs
     config: {}
+  - id: exa-web
+    module: exa-web.mjs
+    config: {}
   - id: request-compression
     module: request-compression.mjs
     config:

@@ -4,6 +4,7 @@
 
 - [工具图片压缩](<image-compression.mjs>)：只在 `read_image`、`word_render_page` 和 `powerpoint_render_slide` 保存单张图片时尝试无损 WebP。仅处理原本可直通的静态 8 位 sRGB PNG，保留原名，以返回的 mediaType 为准。仅采用更小的结果；含透明通道时额外比对 RGBA。其余输入或编码异常交给原保存流程，不修改源文件、用户上传和历史附件。通过 CLI → dsh-base → dsh-attachment-local 解析 Sharp，复用附件服务的压缩队列和限额，升级时复核这些内部接口及工具调用日志。标准错误流只记录启用状态、错误类别或转换前后字节数。
 - [请求体压缩](<request-compression.mjs>)：公共 `localPlugins` 的 `config.provider` 指向 `klaude-openai`。渲染时从机器 `providers.set` 的 `baseURL` 提取源和路径前缀，只匹配其下的 `/responses` 和 `/responses/compact`。未显式配置地址时不生成此行。更换网关前先确认支持请求解压。机器同 ID 覆盖使用 `origins` 和 `paths` 明确指定范围。默认 `algorithm: zstd`（可选 gzip）、`level: 3`、`minBytes: 65536`、`metrics: true`。插件包装 Host 的 fetch，仅压缩匹配的未编码 POST JSON 字符串，按 URL 而非模型筛选。开启指标时，Host 向标准错误流写入启用通知、压缩前后字节和压缩耗时，不含正文。禁用时移除声明并退役对应的 home 行。
+- [Exa 搜索与抓取](<exa-web.mjs>)：向 `ctx.web` 注册 id 为 `exa` 的 search 与 fetch provider。每次请求都通过 `ctx.credentials` 读取 `EXA_API_KEY`，没有 key 时两者都报告未就绪。search 调 `/search`（`type: auto`），把 highlights 拼成 `snippet`、正文片段作为 `summary`、`publishedDate` 作为 `publishedAt`；`author`、`image`、`favicon` 和费用信息没有对应字段，不保留。fetch 调 `/contents`：成功时状态码记为 200（Exa 不返回真实状态码）；页面本身返回 HTTP 错误时，以该状态码返回空正文；其他抓取错误直接报错。Web 被禁用的机器上，这一行等不到服务，不注册任何 provider，但仍保持 active。
 - [Word 与 Zotero 原生工具](<word.md>)
 - [PowerPoint 原生工具](<powerpoint.md>)
 

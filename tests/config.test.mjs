@@ -415,6 +415,20 @@ test('web template renders shared firecrawl defaults with machine baseURL and su
   });
 });
 
+test('web row searches with Exa and fetches with the machine-selected provider', t => {
+  const render = mutate => {
+    const machine = readYaml(example);
+    mutate(machine);
+    const machinePath = join(fixture(t), `machine-${Math.random().toString(36).slice(2)}.yaml`);
+    writeFileSync(machinePath, JSON.stringify(machine));
+    const { rendered } = renderMachine(machinePath, 'web-provider-check', undefined, { stage: false });
+    return validatePatch(rendered.web).map(row => row.entry).find(row => row.id === 'web').config;
+  };
+  assert.deepEqual(render(m => { delete m.webFetchProvider; }), { searchProvider: 'exa', fetchProvider: 'firecrawl' });
+  assert.deepEqual(render(m => { m.webFetchProvider = 'exa'; }), { searchProvider: 'exa', fetchProvider: 'exa' });
+  assert.throws(() => render(m => { m.webFetchProvider = 'http'; }), /webFetchProvider must be firecrawl or exa/);
+});
+
 test('legacy web-fetch-firecrawl insert is dropped by module name in home and web, leaving one firecrawl provider row', t => {
   const catalog = readDependencyCatalog();
   const bundled = bundledPackages(catalog);

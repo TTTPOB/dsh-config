@@ -150,7 +150,12 @@ async function inspect(ctx, config) {
   }
   const web = ctx.get('web');
   if (config.webDisabled) assert.ok(!web, 'MCP-only profile mounted Web');
-  else assert.ok(web?.listProviders().fetch.some(provider => provider.id === 'firecrawl'), 'Missing Firecrawl Web provider');
+  else {
+    const providers = web?.listProviders();
+    assert.ok(providers?.fetch.some(provider => provider.id === 'firecrawl'), 'Missing Firecrawl Web provider');
+    assert.ok(providers.search.some(provider => provider.id === 'exa') && providers.fetch.some(provider => provider.id === 'exa'),
+      'Missing Exa Web provider');
+  }
   const manifests = new Map();
   const packages = config.expectedPackages.map(expected => {
     const anchor = expected.profileOwned ? join(process.env.DSH_HOME, 'profiles/web/package.json') : process.env.DSH_SMOKE_HOST_MANIFEST;

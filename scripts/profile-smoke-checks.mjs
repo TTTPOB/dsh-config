@@ -7,7 +7,7 @@ export function smokeFailure(error) {
   const message = String(error?.message ?? '').split('\n')[0];
   const safe = [
     /^cannot get property "\w+" without inject$/,
-    /^Missing (?:profile service: \w+|Firecrawl Web provider|profile plugin skill session-stream|credits cache endpoint)$/,
+    /^Missing (?:profile service: \w+|(?:Firecrawl|Exa) Web provider|profile plugin skill session-stream|credits cache endpoint)$/,
     /^(?:Inconsistent session query peer|Profile plugins did not activate|Mobile workbench did not mount|MCP-only profile mounted Web|Controlled credits must not activate quota sources|Session stream socket path too long; use a shorter TMPDIR)$/,
     /^(?:@[\w.-]+\/)?[\w.-]+: resolver selected an unexpected package version$/,
     /^[\w-]+: (?:missing [\w -]+|expected TypeScript function-body PTC runtime)$/,

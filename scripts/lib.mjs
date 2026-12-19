@@ -152,6 +152,9 @@ export function validateMachine(machine) {
       assert.ok(isString || isJsExpr, 'firecrawl.baseURL must be a nonempty string or !!js expression');
     }
   }
+  if (machine.webFetchProvider !== undefined) {
+    assert.ok(['firecrawl', 'exa'].includes(machine.webFetchProvider), 'webFetchProvider must be firecrawl or exa');
+  }
   for (const key of ['promptOverlay']) {
     assert.equal(typeof machine.features?.[key], 'boolean', `Missing feature: ${key}`);
   }
@@ -416,7 +419,7 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
       : `!!js ${JSON.stringify(firecrawlBaseUrl.__jsExpr)}`;
   const templateData = { shared, machine, webDisabled: webDisabled(machine), providersYaml: indentYaml(providers, 6),
     quotaDisabled: machine.quota?.enabled === false, providerQuotasYaml: quotas && indentYaml(quotas, 6),
-    firecrawlBaseUrlYaml };
+    firecrawlBaseUrlYaml, webFetchProvider: machine.webFetchProvider ?? 'firecrawl' };
   const homeRetire = homeRetiredRows(machine, shared);
   const rendered = {
     home: dropRows(applyPresetRowOverrides(templates.render('home.patch.yml.njk', templateData), machine.overrides.presetRows), homeRetire),
