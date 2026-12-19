@@ -25,17 +25,38 @@ test('only an opted-in Web profile gains IM dependencies, and reapplying preserv
   assert.throws(() => validateMachine({ ...example, imChannels: { ...channels, cwd: 'relative' } }), /imChannels.cwd/);
 });
 
-test('only the direct chat-router assistant gets the explicit off selection', () => {
+test('only fresh IM Flash sessions without a recorded selection get an initial effort', () => {
+  const route = { provider: 'deepseek-official', model: 'deepseek-flash' };
+  const manual = { ...route, reasoningEffort: 'low' };
+  const alternate = { ...route, model: 'another-model' };
+  const selected = [];
   let created;
-  const composition = { agentPreset: 'assistant', provider: 'test-provider', model: 'test-model' };
-  const records = new Map([
-    ['im', { owner: 'chat-router', composition }], ['other', { owner: 'dispatcher', composition }],
-    ['different-preset', { owner: 'chat-router', composition: { ...composition, agentPreset: 'standard' } }],
-  ]);
-  apply({ im: { sessions: records }, on(event, fn) { if (event === 'agent/created') created = fn; } });
-  const selections = [];
-  for (const id of ['web', 'other', 'different-preset', 'im']) {
-    created({ agent: { session: { id }, model: { select: route => selections.push({ id, ...route }) } } });
+  const records = new Map();
+  apply({
+    im: { sessions: records },
+    sessionProjections: { getProjections: session => ({ values: { modelSelection: session.selection } }) },
+    on(event, fn) { if (event === 'agent/created') created = fn; },
+  });
+  function open(id, { source = 'startup', owner = 'chat-router', agentPreset = 'assistant',
+    pending = null, lastUsed = null, initial = route, configured = route } = {}) {
+    if (id !== 'web') records.set(id, { owner, composition: { agentPreset, ...configured } });
+    const selection = { next: pending ?? lastUsed, lastUsed };
+    const model = { current: () => selection.next ?? initial, select: value => selected.push([id, value]) };
+    created({ source, agent: { session: { id, selection }, model } });
   }
-  assert.deepEqual(selections, [{ id: 'im', provider: composition.provider, model: composition.model, reasoningEffort: 'off' }]);
+  open('first');
+  open('after-new');
+  open('first', { source: 'resume', lastUsed: manual });
+  open('empty-resume', { source: 'resume' });
+  open('pending', { pending: route });
+  open('used', { lastUsed: route });
+  open('other-model', { pending: alternate });
+  open('explicit', { initial: manual });
+  open('alternate-default', { initial: alternate });
+  open('other-route', { configured: alternate, initial: alternate });
+  open('web');
+  open('other-owner', { owner: 'dispatcher' });
+  open('other-preset', { agentPreset: 'standard' });
+  const expected = { ...route, reasoningEffort: 'off' };
+  assert.deepEqual(selected, [['first', expected], ['after-new', expected]]);
 });

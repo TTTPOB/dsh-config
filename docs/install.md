@@ -17,7 +17,7 @@ imChannels:
 - `telegramIdsFile` 是由服务用户读取的 JSON，如 `{"appId":"100","users":["101","102"],"chats":["101","-100123"]}`。Host 进程需要 `TELEGRAM_API_ID`、`TELEGRAM_API_HASH`；首次创建另需 `TELEGRAM_BOT_TOKEN`。确认凭据已保存后可从服务启动环境移除一次性 token。
 - `storageDir` 保存微信各账号的游标和媒体上下文。准备私有可写目录后，在「机器人」页面选择 weixin 扫码，勾选仅扫码者可用，Agent 字段留空。
 
-按下文的正式切换流程安装。向原 Bot 私聊，核实首轮使用 `deepseek-official/deepseek-flash`、推理关闭，且通过 `run_code` 调用 `im_reply` 回复。群内普通消息只入库，@ 或直接回复才触发。停用某个账号用「机器人」页面的启用开关。
+按下文的正式切换流程安装。向原 Bot 私聊，核实新会话首轮使用 `deepseek-official/deepseek-flash`、推理关闭，且通过 `run_code` 调用 `im_reply` 回复。Web 手动选择的模型和推理强度在恢复时保留。`/new` 仅让当前聊天以初始设置重新开始。群内普通消息只入库，@ 或直接回复才触发。停用某个账号用「机器人」页面的启用开关。
 
 ## 1. 准备目标
 
