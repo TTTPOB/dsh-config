@@ -58,6 +58,8 @@
         model: deepseek-flash
         initialEffort: 'off'
         batching: { textMs: 100, slowGapMs: 2000 }
+        attachmentMode: workspace
+        attachmentConcurrency: 3
         cwd: [[ machine.imChannels.cwd | quote ]]
     - id: im-telegram-store
       name: '@deepseek-ai/dsh-im-telegram-store'
