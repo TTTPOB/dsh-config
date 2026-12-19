@@ -288,7 +288,6 @@ packages:
     scope: profile
     profiles: [web]
     bundle: true
-    hotUpdate: true
     policy: release
     version: 0.4.3
     url: https://github.com/TTTPOB/dsh-workspace-envrc/releases/download/v0.4.3/dsh-workspace-envrc-0.4.3.tgz
