@@ -1,7 +1,7 @@
 /**
  * Exa search and fetch providers for the DSH web seam (`ctx.web`). The API key is read
- * through `ctx.credentials` on every request, so a key stored in `$DSH_HOME/.credentials.yaml`
- * or the launch environment takes effect without a restart.
+ * through `ctx.credentials` on every request: a key stored in `$DSH_HOME/.credentials.yaml`
+ * takes effect without a restart, while a launch-environment key is fixed when the Host starts.
  */
 export const name = 'exa-web';
 

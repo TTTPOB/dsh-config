@@ -55,6 +55,7 @@ machine.homePrivate = '- insert: []\n'; machine.webPrivate = '- insert: []\n';
 if (privateMachine) {
   const real = readYaml(join(root, 'private/machines', privateMachine, 'machine.yaml'));
   machine.overrides = real.overrides;
+  machine.webFetchProvider = real.webFetchProvider;
   machine.homePrivate = withoutExternalPrivateRows(real.homePrivate);
   machine.webPrivate = withoutExternalPrivateRows(real.webPrivate);
   // Real prompt files catch retired {{variables}}; paths from another machine keep the smoke files.

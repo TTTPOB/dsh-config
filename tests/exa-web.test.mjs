@@ -25,9 +25,11 @@ function mount(t, { key = 'test-key', respond }) {
 }
 
 test('search sends the stored key and query, and maps Exa results to sources', async t => {
-  const { search, requests } = mount(t, { respond: () => ({ body: { results: [
-    { url: 'https://a.example/1', title: 'A', highlights: [' first ', '', 'second'], text: ' body text ', publishedDate: '2026-01-02T00:00:00.000Z', author: 'x' },
-    { url: 'https://b.example/2', title: '', highlights: [] },
+  // Exa returns highlights and text only when the request asks for them.
+  const { search, requests } = mount(t, { respond: ({ body: { contents = {} } }) => ({ body: { results: [
+    { url: 'https://a.example/1', title: 'A', publishedDate: '2026-01-02T00:00:00.000Z', author: 'x',
+      ...contents.highlights ? { highlights: [' first ', '', 'second'] } : {}, ...contents.text ? { text: ' body text ' } : {} },
+    { url: 'https://b.example/2', title: '', ...contents.highlights ? { highlights: [] } : {} },
   ] } }) });
   const result = await search.search({ query: 'cordis plugins', maxResults: 3 });
   assert.equal(requests.length, 1);
