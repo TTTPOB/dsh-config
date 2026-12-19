@@ -58,7 +58,7 @@
           JSON.parse(process.getBuiltinModule('node:fs').readFileSync([[ machine.imChannels.telegramIdsFile | quote ]], 'utf8')).routes ?? []
         provider: deepseek-official
         model: deepseek-flash
-        initialEffort: 'off'
+        initialEffort: high
         batching: { textMs: 100, slowGapMs: 2000 }
         attachmentMode: workspace
         attachmentConcurrency: 3

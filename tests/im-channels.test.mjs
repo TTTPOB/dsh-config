@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { homeRetiredRows, preserveLiveRows, readYaml, renderMachine, root, validatePatch } from '../scripts/lib.mjs';
 
@@ -54,6 +56,33 @@ test('IM routes to a separate daily-tool preset without changing the Web default
   assert.deepEqual(home.filter(row => row !== assistant && row !== batch), before.home);
   assert.deepEqual(web.filter(row => !row.id.startsWith('im-')), before.web);
   assert.ok(!before.web.some(row => row.id.startsWith('im-')));
+});
+
+test('the rendered IM route resolves to the first supported reasoning tier at or above medium', {
+  skip: !process.env.DSH_CLI_PACKAGE,
+}, async t => {
+  const { channels, render } = fixture(t);
+  const { home, web } = render(channels);
+  const { provider, model, initialEffort } = web.find(row => row.id === 'im-chat-router').config;
+  const { models } = home.find(row => row.id === 'llm-deepseek').config;
+  const runtime = createRequire(realpathSync(process.env.DSH_CLI_PACKAGE));
+  const load = name => import(pathToFileURL(runtime.resolve(`@deepseek-ai/${name}`)).href);
+  const { Context } = await load('cordis');
+  const { default: Llm } = await load('dsh-llm');
+  const { DeepSeekAdapter, resolveAdapterOptions } = await load('dsh-llm-deepseek');
+  const ctx = new Context();
+  t.after(() => ctx.fiber.dispose());
+  await ctx.plugin(Llm);
+  const connection = resolveAdapterOptions({ models });
+  ctx.llm.registerAdapter(['deepseek-official'], new DeepSeekAdapter({ options: () => connection }));
+  const info = await ctx.llm.resolveModelInfo(provider, model);
+  assert.ok(models.some(entry => entry.id === info.id && entry.inputModalities.includes('image')));
+  const supported = info.reasoning.efforts.map(e => e.id);
+  const minimum = ['medium', 'high', 'max'].find(id => supported.includes(id));
+  assert.ok(minimum);
+  assert.ok(initialEffort);
+  const call = await ctx.llm.resolveCallConfig({ provider, model, reasoningEffort: initialEffort });
+  assert.equal(call.reasoningEffort, minimum);
 });
 
 test('disabling IM removes both live presets without changing the non-IM patch', t => {

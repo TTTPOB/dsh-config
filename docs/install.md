@@ -151,7 +151,8 @@ imChannels:
 
 在「机器人」页面为 Telegram 和微信留空 Agent、模型、提供方和工作目录，由聊天路由统一设置。停用单个账号时，关闭该账号的启用开关。回滚到不支持收集或异步路由的版本前，先提交或取消手动收集，并等异步队列处理完毕。
 
-- 私聊：确认新会话首轮使用 `deepseek-official/deepseek-flash`、推理关闭，并通过 `run_code` 调用 `im_reply` 回复。发送两张照片和一句说明，核对同一批次中的附件路径指向工作目录下的 `.dsh/im/`。
+- 模型：Telegram 和微信的即时、异步新会话均使用 DeepSeek V4.1 Flash（`deepseek-official/deepseek-flash`），推理强度为 `high`。当前官方适配器在 `low` 和 `high` 之间没有 `medium` 档。即时聊天用 `/new` 开启新会话时也使用这个默认值。恢复已有会话时保留原选择，普通 Web 会话的默认值不变。
+- 私聊：确认助手通过 `run_code` 调用 `im_reply` 回复。发送两张照片和一句说明，核对同一批次中的附件路径指向工作目录下的 `.dsh/im/`。
 - 异步频道：发一条新帖，检查独立会话的批次以 `IM delivery: async` 开头，原频道没有收到回复。更多平台检查见[联调与停用](https://github.com/TTTPOB/dsh-im-channels#联调与停用)。
 
 ### Claude 网关图片恢复
