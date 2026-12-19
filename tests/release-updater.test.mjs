@@ -253,6 +253,42 @@ test('only matching pinned releases of the same artifact advance by SemVer prece
   ]) assert.equal(releaseTarget(old, url, version), false, `${old} -> ${url} at ${version}`);
 });
 
+test('fork and prerelease identifiers compare numeric chunks numerically', async t => {
+  assert.equal(releaseTarget(asset('0.2.0-fork9'), asset('0.2.0-fork10'), '0.2.0-fork10'), true);
+  assert.equal(releaseTarget(asset('0.2.0-fork10'), asset('0.2.0-fork9'), '0.2.0-fork9'), false);
+  const ordered = [
+    '0.2.0-fork9',
+    '0.2.0-fork10',
+    '0.4.5-fork1',
+    '0.4.5-fork1-rc.1',
+    '0.4.5-fork2',
+    '0.4.5-fork10',
+    '0.4.5-rc.9',
+    '0.4.5-rc.10',
+    '1.0.0-1',
+    '1.0.0-alpha',
+    '1.0.0-fork1',
+    '1.0.0-fork1.1',
+    '1.0.0-rc.1',
+    '1.0.0',
+    '1.0.1-fork1',
+  ];
+  for (let i = 0; i < ordered.length; i++) {
+    for (let j = 0; j < ordered.length; j++) {
+      const a = ordered[i];
+      const b = ordered[j];
+      assert.equal(releaseTarget(asset(a), asset(b), b), i < j, `${a} -> ${b}`);
+    }
+  }
+  github(t, ['0.4.5-fork1', '0.4.5-fork10', '0.4.5-fork2', '0.4.5-fork1-rc.1', '0.4.5-fork9'].map(v => published(v)));
+  const { manager } = fixture({ bundle: { source: asset('0.4.5-fork0'), version: '0.4.5-fork0' } });
+  const list = await manager.listVersions(pkg);
+  assert.deepEqual(
+    list.versions.map(v => v.version),
+    ['0.4.5-fork10', '0.4.5-fork9', '0.4.5-fork2', '0.4.5-fork1-rc.1', '0.4.5-fork1'],
+  );
+});
+
 test('delegates unchanged outside the opted-in live profile path', async () => {
   for (const opts of [
     { packages: [] }, { hmr: false }, { bundle: { name: 'other' } }, { bundle: { enabled: false } },

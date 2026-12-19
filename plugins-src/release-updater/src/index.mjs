@@ -17,11 +17,41 @@ export function release(url) {
   if (semver.valid(version) === version) return { repo, version, asset };
 }
 
+function compareIdentifier(a, b) {
+  const pa = a.match(/\d+|\D+/g);
+  const pb = b.match(/\d+|\D+/g);
+  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+    if (pa[i] === pb[i]) continue;
+    const na = /^\d/.test(pa[i]);
+    const nb = /^\d/.test(pb[i]);
+    if (na !== nb) return na ? -1 : 1;
+    if (na) return Number(pa[i]) - Number(pb[i]);
+    return pa[i] < pb[i] ? -1 : 1;
+  }
+  return pa.length - pb.length;
+}
+
+// Compare prerelease identifiers by alternating numeric/non-numeric chunks so fork10 > fork9 and fork1 < fork1-rc.
+function compareVersions(a, b) {
+  const va = semver.parse(a);
+  const vb = semver.parse(b);
+  const core = va.compareMain(vb);
+  if (core) return core;
+  const pa = va.prerelease;
+  const pb = vb.prerelease;
+  if (!pa.length || !pb.length) return pa.length ? -1 : pb.length ? 1 : 0;
+  for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+    const diff = compareIdentifier(String(pa[i]), String(pb[i]));
+    if (diff) return diff;
+  }
+  return pa.length - pb.length;
+}
+
 export function releaseTarget(source, spec, version) {
   const current = release(source);
   const target = release(spec);
   return !!current && !!target && current.repo === target.repo && current.asset === target.asset
-    && target.version === version && semver.gt(version, current.version);
+    && target.version === version && compareVersions(version, current.version) > 0;
 }
 
 // Keep the authorization header on api.github.com, including on subsequent pages.
@@ -59,7 +89,7 @@ async function githubReleases(bundle, signal) {
     }
     if (!response.headers.get('link')?.includes('rel="next"')) break;
   }
-  return releases.sort((a, b) => semver.rcompare(a.version, b.version));
+  return releases.sort((a, b) => compareVersions(b.version, a.version));
 }
 
 function refused(bundle, to, diagnostic) {

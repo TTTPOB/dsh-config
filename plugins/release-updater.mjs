@@ -1375,10 +1375,36 @@ function release(url) {
 		asset
 	};
 }
+function compareIdentifier(a, b) {
+	const pa = a.match(/\d+|\D+/g);
+	const pb = b.match(/\d+|\D+/g);
+	for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+		if (pa[i] === pb[i]) continue;
+		const na = /^\d/.test(pa[i]);
+		if (na !== /^\d/.test(pb[i])) return na ? -1 : 1;
+		if (na) return Number(pa[i]) - Number(pb[i]);
+		return pa[i] < pb[i] ? -1 : 1;
+	}
+	return pa.length - pb.length;
+}
+function compareVersions(a, b) {
+	const va = import_semver.default.parse(a);
+	const vb = import_semver.default.parse(b);
+	const core = va.compareMain(vb);
+	if (core) return core;
+	const pa = va.prerelease;
+	const pb = vb.prerelease;
+	if (!pa.length || !pb.length) return pa.length ? -1 : pb.length ? 1 : 0;
+	for (let i = 0; i < Math.min(pa.length, pb.length); i++) {
+		const diff = compareIdentifier(String(pa[i]), String(pb[i]));
+		if (diff) return diff;
+	}
+	return pa.length - pb.length;
+}
 function releaseTarget(source, spec, version) {
 	const current = release(source);
 	const target = release(spec);
-	return !!current && !!target && current.repo === target.repo && current.asset === target.asset && target.version === version && import_semver.default.gt(version, current.version);
+	return !!current && !!target && current.repo === target.repo && current.asset === target.asset && target.version === version && compareVersions(version, current.version) > 0;
 }
 async function githubReleases(bundle, signal) {
 	const { repo } = release(bundle.source);
@@ -1420,7 +1446,7 @@ async function githubReleases(bundle, signal) {
 		}
 		if (!response.headers.get("link")?.includes("rel=\"next\"")) break;
 	}
-	return releases.sort((a, b) => import_semver.default.rcompare(a.version, b.version));
+	return releases.sort((a, b) => compareVersions(b.version, a.version));
 }
 function refused(bundle, to, diagnostic) {
 	return {
