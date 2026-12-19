@@ -143,13 +143,22 @@ export function dependencyFeatures(machine) {
   return { ...machine.features, imChannels: machine.imChannels !== undefined };
 }
 
+function imWritableRoots({ writableRoot, writableRoots } = {}) {
+  assert.ok(writableRoot === undefined || writableRoots === undefined,
+    'Use either imChannels.writableRoots or imChannels.writableRoot');
+  const paths = writableRoot === undefined ? writableRoots : [writableRoot];
+  if (paths === undefined) return [];
+  assert.ok(Array.isArray(paths), 'imChannels.writableRoots must be a list');
+  return [...new Set(paths.map(path => {
+    assert.ok(typeof path === 'string' && isAbsolute(path) && !path.includes('\0') && resolve(path) !== '/',
+      'imChannels.writableRoots requires absolute directories other than the filesystem root');
+    return resolve(path);
+  }))];
+}
+
 export function validateMachine(machine) {
   if (machine.imChannels !== undefined) {
-    const extra = machine.imChannels?.writableRoot;
-    if (extra !== undefined) {
-      assert.ok(typeof extra === 'string' && isAbsolute(extra) && !extra.includes('\0') && resolve(extra) !== '/',
-        'imChannels.writableRoot must be an absolute directory other than the filesystem root');
-    }
+    imWritableRoots(machine.imChannels);
     for (const key of ['cwd', 'storageDir', 'telegramIdsFile']) {
       const path = machine.imChannels?.[key];
       assert.ok(typeof path === 'string' && isAbsolute(path), `imChannels.${key} must be an absolute path`);
@@ -380,7 +389,7 @@ export function preserveLiveRows(renderedText, liveText, retire = [], bundled = 
 // Retire stale home patch inserts without disabling the base and web bundle rows.
 export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
   return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? []),
-    'im-assistant-model', ...(machine.imChannels?.writableRoot ? [] : ['im-writable-root']),
+    'im-assistant-model', ...(imWritableRoots(machine.imChannels).length ? [] : ['im-writable-root']),
     ...(machine.imChannels ? [] : ['preset-assistant', 'preset-assistant-async'])])];
 }
 
@@ -446,9 +455,10 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
     globalWorkspace: JSON.stringify(machine.installation.globalWorkspace, null, 2) + '\n',
     webPackage: JSON.stringify(machine.installation.webPackage, null, 2) + '\n',
   };
-  if (machine.imChannels?.writableRoot) {
-    const { cwd, writableRoot } = machine.imChannels;
-    shared.localPlugins.push({ id: 'im-writable-root', module: 'im-writable-root.mjs', config: { cwd, writableRoot } });
+  const writableRoots = imWritableRoots(machine.imChannels);
+  if (writableRoots.length) {
+    shared.localPlugins.push({ id: 'im-writable-root', module: 'im-writable-root.mjs',
+      config: { cwd: machine.imChannels.cwd, writableRoots } });
   }
   const profiles = hotUpdateProfiles(catalog);
   if (Object.keys(profiles).length) shared.localPlugins.push({

@@ -28,7 +28,15 @@ test('a private IM root stages one local module and is retired when omitted', t 
   const writableRoot = join(channels.cwd, '..', 'extra # files');
   const before = render(channels);
   const enabled = render({ ...channels, writableRoot });
-  const row = enabled.home.find(r => r.config?.writableRoot === writableRoot);
+  const row = enabled.home.find(r => r.config?.writableRoots?.includes(writableRoot));
+  const cache = join(writableRoot, '..', 'cache');
+  const multi = render({ ...channels, writableRoots: [writableRoot, cache, `${cache}/.`] });
+  assert.deepEqual(multi.home.find(r => r.id === row.id).config.writableRoots, [writableRoot, cache]);
+  assert.deepEqual(render({ ...channels, writableRoots: [] }).home, before.home);
+  for (const invalid of [{ writableRoots: writableRoot }, { writableRoots: [cache, '../bad'] },
+    { writableRoots: [cache], writableRoot }]) {
+    assert.throws(() => render({ ...channels, ...invalid }), /imChannels.writableRoot/);
+  }
   assert.equal(row.config.cwd, channels.cwd);
   assert.deepEqual(enabled.web, before.web);
   const merged = preserveLiveRows(before.homeText, enabled.homeText, homeRetiredRows({ imChannels: channels }));

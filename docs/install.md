@@ -119,7 +119,9 @@ imChannels:
 - `cwd` 是聊天的工作目录。Assistant 沿用日用 PTC 工具，独立会话共用这个目录。获准的群成员和私聊用户都可调用完整工具集，工作区文件也会共享。
 - `telegramIdsFile` 是由服务用户读取的 JSON，如 `{"appId":"100","users":["101","102"],"chats":["101","-100123"]}`。Host 进程需要 `TELEGRAM_API_ID`、`TELEGRAM_API_HASH`；首次创建另需 `TELEGRAM_BOT_TOKEN`。确认凭据已保存后可从服务启动环境移除一次性 token。
 - `storageDir` 保存微信各账号的游标和媒体上下文。准备私有可写目录后，在「机器人」页面选择 weixin 扫码，勾选仅扫码者可用。
-- `writableRoot` 可选。需要把文件长期保存在工作区外时，先创建一个服务用户可写的专用目录，再在 `imChannels` 下填写它的绝对路径。只有工作目录仍为 `cwd`、预设为 `assistant` 或 `assistant-async` 的当前 IM 路由会话，在 `workspace-write` 模式下获得该目录的额外写权限。普通 Web 会话即使打开同一目录也不获得授权。移除此项并重新加载后，新操作不再获得该权限；已经启动的进程保留原权限。
+- `writableRoots` 可选。用绝对路径列表列出允许助手写入的归档目录和缓存目录，例如 `writableRoots: [/srv/im/archive, /srv/im/cache/uv]`。只列需要的子目录。共享缓存意味着其他进程也可能使用助手写入的内容。旧配置可继续使用单个 `writableRoot`，两种写法不能同时使用。
+
+额外目录只对 `workspace-write` 模式下的当前 IM 路由会话生效，要求工作目录仍为 `cwd`，预设为 `assistant` 或 `assistant-async`。普通 Web 会话不会获得授权。相同路径只授权一次。先创建目录并确保服务用户可写；会话创建、恢复和工具调用时会跳过不可用的目录，目录恢复后可在下次调用时重新授权。移除列表或设为 `[]` 并重新加载后，新操作不再获得额外权限；已启动的进程保留原权限。
 
 #### 可选：给 Telegram 频道设置异步预设
 

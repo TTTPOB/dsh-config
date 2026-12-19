@@ -1,10 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { mkdirSync, mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { apply } from '../plugins/im-writable-root.mjs';
 
-test('only current IM assistant sessions acquire the extra root, including resume and reload', () => {
-  const cwd = '/workspace', writableRoot = '/extra';
+test('IM grants follow live directories, session identity and workspace-write mode', t => {
+  const cwd = '/workspace', dir = mkdtempSync(join(tmpdir(), 'im-roots-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const archive = join(dir, 'archive'), cache = join(dir, 'cache'), file = join(dir, 'file');
+  mkdirSync(archive);
+  writeFileSync(file, '');
   const scope = new EventEmitter();
   const records = new Map(), agents = new Map(), grants = new Map();
   const create = (id, preset = 'assistant', owner = 'chat-router') => {
@@ -20,13 +27,27 @@ test('only current IM assistant sessions acquire the extra root, including resum
   scope.sandboxPolicy = {
     resolve: ({ session }) => ({ mode: session.mode, workspaceRoot: session.cwd }),
     registerWritableRoot(session, root) {
-      assert.ok(!grants.has(session));
-      grants.set(session, root);
-      return () => grants.delete(session);
+      const active = grants.get(session) ?? new Set();
+      assert.ok(!active.has(root));
+      active.add(root);
+      grants.set(session, active);
+      return () => {
+        active.delete(root);
+        if (!active.size) grants.delete(session);
+      };
     },
   };
-  apply({ inject: (_, bind) => bind(scope) }, { cwd, writableRoot });
-  assert.equal(grants.get(dm.session), writableRoot);
+  apply({ inject: (_, bind) => bind(scope) }, { cwd, writableRoots: [archive, cache, file] });
+  assert.deepEqual([...grants.get(dm.session)], [archive]);
+  const call = () => scope.emit('session/event', dm.session, { type: 'tool/call' });
+  mkdirSync(cache);
+  call();
+  assert.deepEqual([...grants.get(dm.session)], [archive, cache]);
+  rmdirSync(cache);
+  call();
+  assert.deepEqual([...grants.get(dm.session)], [archive]);
+  mkdirSync(cache);
+  call();
   scope.emit('agent/disposed', { agent: dm });
   assert.equal(grants.size, 0);
   const resumed = create('direct');
@@ -44,6 +65,7 @@ test('only current IM assistant sessions acquire the extra root, including resum
     scope.emit('agent/created', { agent, source: 'resume' });
   }
   assert.deepEqual([...grants.keys()], [resumed.session, batch.session]);
+  for (const roots of grants.values()) assert.deepEqual([...roots], [archive, cache]);
   scope.emit('im/session/reset', records.get('batch'));
   resumed.session.cwd = '/elsewhere';
   scope.emit('session/event', resumed.session, { type: 'working-directory/change' });
