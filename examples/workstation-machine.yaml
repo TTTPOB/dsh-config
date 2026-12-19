@@ -18,6 +18,10 @@ subagentModels:
 subagentDefault:
   provider: deepseek-official
   model: deepseek-flash
+# Optional endpoint override; omit to use the public Firecrawl API.
+# Store FIRECRAWL_API_KEY in $DSH_HOME/.credentials.yaml (mode 0600).
+firecrawl:
+  baseURL: https://firecrawl.example.invalid
 
 homePrivate: |
   - insert:

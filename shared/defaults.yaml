@@ -113,3 +113,13 @@ defaults:
     maxTokens: 16384
     compactionRetries: 1
     maxOverflowRetries: 1
+  firecrawl:
+    search:
+      enabled: false
+    fetch:
+      enabled: true
+      format: markdown
+      onlyMainContent: true
+      blockAds: true
+      timeoutMs: 25000
+      maxBodyChars: 180000

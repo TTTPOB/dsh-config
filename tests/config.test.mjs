@@ -359,12 +359,68 @@ test('dropRows removes only retired entries from a mixed insert group', () => {
   assert.deepEqual(validatePatch(out).map(row => row.entry.id), ['kept-one']);
 });
 
+test('validateMachine accepts optional firecrawl.baseURL string or !!js expression and rejects invalid shapes', () => {
+  const base = readYaml(example);
+  assert.doesNotThrow(() => validateMachine({ ...base, firecrawl: undefined }));
+  assert.doesNotThrow(() => validateMachine({ ...base, firecrawl: {} }));
+  assert.doesNotThrow(() => validateMachine({ ...base, firecrawl: { baseURL: 'https://fc.example.test' } }));
+  assert.doesNotThrow(() => validateMachine({ ...base, firecrawl: { baseURL: { __jsExpr: "process.env.X || 'https://fc.example.test'" } } }));
+  for (const bad of [null, 'https://fc.example.test', [], { baseURL: '' }, { baseURL: 123 }, { baseURL: { __jsExpr: '   ' } }, { baseURL: { __jsExpr: 'ok', extra: 1 } }]) {
+    assert.throws(() => validateMachine({ ...base, firecrawl: bad }), /firecrawl/);
+  }
+});
+
+test('web template renders shared firecrawl defaults with machine baseURL and suppresses fetch when webDisabled', t => {
+  const shared = readYaml(join(root, 'shared/defaults.yaml')).defaults.firecrawl;
+  const render = mutate => {
+    const machine = readYaml(example);
+    mutate(machine);
+    const machinePath = join(fixture(t), `machine-${Math.random().toString(36).slice(2)}.yaml`);
+    writeFileSync(machinePath, JSON.stringify(machine));
+    const { rendered } = renderMachine(machinePath, 'firecrawl-template-check', undefined, { stage: false });
+    return validatePatch(rendered.web).map(row => row.entry).findLast(row => row.id === 'firecrawl');
+  };
+
+  const expectedBase = 'https://fc-custom.example.test';
+  const withLiteral = render(m => { m.firecrawl = { baseURL: expectedBase }; });
+  assert.deepEqual(withLiteral, {
+    id: 'firecrawl',
+    config: {
+      search: { enabled: shared.search.enabled },
+      fetch: { ...shared.fetch, baseURL: expectedBase },
+    },
+  });
+
+  const withoutBase = render(m => { delete m.firecrawl; });
+  assert.deepEqual(withoutBase, {
+    id: 'firecrawl',
+    config: {
+      search: { enabled: shared.search.enabled },
+      fetch: { ...shared.fetch },
+    },
+  });
+  assert.equal('baseURL' in withoutBase.config.fetch, false);
+
+  const expr = "process.env.FC_URL ? 'https://a.test' : 'https://b.test'";
+  const withExpr = render(m => { m.firecrawl = { baseURL: { __jsExpr: expr } }; });
+  assert.deepEqual(withExpr.config.fetch.baseURL, { __jsExpr: expr });
+
+  const disabled = render(m => {
+    m.firecrawl = { baseURL: expectedBase };
+    m.homePrivate = '- id: web\n  disabled: true\n';
+  });
+  assert.deepEqual(disabled, {
+    id: 'firecrawl',
+    config: { search: { enabled: false }, fetch: { enabled: false } },
+  });
+});
+
 test('legacy web-fetch-firecrawl insert is dropped by module name in home and web, leaving one firecrawl provider row', t => {
   const catalog = readDependencyCatalog();
   const bundled = bundledPackages(catalog);
   const machine = readYaml(example);
   assert.ok(!homeRetiredRows(machine).includes('web-fetch-firecrawl'));
-  machine.homePrivate = '- id: firecrawl\n  config:\n    search: { enabled: false }\n    fetch: { enabled: true, apiKey: "<REDACTED>" }\n';
+  machine.homePrivate = '- insert: []\n';
   machine.webPrivate = '- insert: []\n';
   const machinePath = join(fixture(t), 'machine.yaml');
   writeFileSync(machinePath, JSON.stringify(machine));

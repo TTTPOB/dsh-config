@@ -273,7 +273,7 @@ test('MCP-only machines keep Exa outside smoke and never mount an orphan tool-we
   const enabled = render();
   assert.equal(apiEnabled(enabled), true);
   const selected = enabled.find(row => row.id === 'web').config.fetchProvider;
-  assert.ok(smokeProviders(enabled, webDisabled(machine)).some(row => row.id === selected && row.config?.fetch?.enabled === true && row.config?.search?.enabled === false));
+  assert.ok(enabled.some(row => row.id === selected && row.config?.fetch?.enabled === true && row.config?.search?.enabled === false));
 });
 
 test('dump assertions require the isolated bind and a single progressive registry', () => {

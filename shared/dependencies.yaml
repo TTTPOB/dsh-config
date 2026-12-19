@@ -244,8 +244,8 @@ packages:
     profiles:
       - web
     policy: release
-    version: 0.2.0-fork6
-    url: https://github.com/TTTPOB/dsh-firecrawl/releases/download/v0.2.0-fork6/firecrawl-dsh-firecrawl-0.2.0-fork6.tgz
+    version: 0.2.0-fork7
+    url: https://github.com/TTTPOB/dsh-firecrawl/releases/download/v0.2.0-fork7/firecrawl-dsh-firecrawl-0.2.0-fork7.tgz
   - package: dsh-claude-image-recovery
     scope: profile
     required: true

@@ -13,6 +13,18 @@
   config:
     searchProvider: deepseek-official
     fetchProvider: firecrawl
+- id: firecrawl
+  config:
+    search:
+      enabled: [[ shared.defaults.firecrawl.search.enabled ]]
+    fetch:
+      enabled: [[ shared.defaults.firecrawl.fetch.enabled ]][% if firecrawlBaseUrlYaml %]
+      baseURL: [[ firecrawlBaseUrlYaml ]][% endif %]
+      format: [[ shared.defaults.firecrawl.fetch.format ]]
+      onlyMainContent: [[ shared.defaults.firecrawl.fetch.onlyMainContent ]]
+      blockAds: [[ shared.defaults.firecrawl.fetch.blockAds ]]
+      timeoutMs: [[ shared.defaults.firecrawl.fetch.timeoutMs ]]
+      maxBodyChars: [[ shared.defaults.firecrawl.fetch.maxBodyChars ]]
 [% endif %]
 - id: web-fetch-http
   disabled: true

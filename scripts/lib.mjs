@@ -142,6 +142,16 @@ function providerQuotas(quota, defaults, providers) {
 export function validateMachine(machine) {
   assert.equal(machine.schemaVersion, 1, 'Unsupported machine schema');
   if (machine.agentsMd !== undefined && typeof machine.agentsMd !== 'string') throw new Error('agentsMd must be a Markdown string');
+  if (machine.firecrawl !== undefined) {
+    assert.ok(machine.firecrawl && typeof machine.firecrawl === 'object' && !Array.isArray(machine.firecrawl), 'firecrawl must be an object');
+    const { baseURL } = machine.firecrawl;
+    if (baseURL !== undefined) {
+      const isString = typeof baseURL === 'string' && baseURL.trim().length > 0;
+      const isJsExpr = baseURL && typeof baseURL === 'object' && !Array.isArray(baseURL)
+        && Object.keys(baseURL).length === 1 && typeof baseURL.__jsExpr === 'string' && baseURL.__jsExpr.trim().length > 0;
+      assert.ok(isString || isJsExpr, 'firecrawl.baseURL must be a nonempty string or !!js expression');
+    }
+  }
   for (const key of ['promptOverlay']) {
     assert.equal(typeof machine.features?.[key], 'boolean', `Missing feature: ${key}`);
   }
@@ -398,8 +408,15 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
   }
   const providers = resolveProviders(readYaml(join(root, 'shared/providers.yaml')).providers, machine.providers);
   const quotas = providerQuotas(machine.quota, shared.defaults.quota, providers);
+  const firecrawlBaseUrl = machine.firecrawl?.baseURL;
+  const firecrawlBaseUrlYaml = firecrawlBaseUrl === undefined
+    ? undefined
+    : typeof firecrawlBaseUrl === 'string'
+      ? JSON.stringify(firecrawlBaseUrl)
+      : `!!js ${JSON.stringify(firecrawlBaseUrl.__jsExpr)}`;
   const templateData = { shared, machine, webDisabled: webDisabled(machine), providersYaml: indentYaml(providers, 6),
-    quotaDisabled: machine.quota?.enabled === false, providerQuotasYaml: quotas && indentYaml(quotas, 6) };
+    quotaDisabled: machine.quota?.enabled === false, providerQuotasYaml: quotas && indentYaml(quotas, 6),
+    firecrawlBaseUrlYaml };
   const homeRetire = homeRetiredRows(machine, shared);
   const rendered = {
     home: dropRows(applyPresetRowOverrides(templates.render('home.patch.yml.njk', templateData), machine.overrides.presetRows), homeRetire),

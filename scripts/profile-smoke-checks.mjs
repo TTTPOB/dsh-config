@@ -83,10 +83,8 @@ function offlineCredits(homeRows) {
   } };
 }
 
-export function smokeProviders(homeRows, webDisabled) {
-  const rows = [offlineCredits(homeRows)];
-  if (!webDisabled) rows.push({ id: 'firecrawl', config: { search: { enabled: false }, fetch: { enabled: true, apiKey: '<FIRECRAWL_API_KEY>' } } });
-  return rows;
+export function smokeProviders(homeRows, _webDisabled) {
+  return [offlineCredits(homeRows)];
 }
 
 export function verifyDumpConfiguration(rows, expectedPresets, pressureDefault, expectedBasic, webDisabled = false) {

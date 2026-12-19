@@ -217,23 +217,29 @@ node scripts/dsh-config.mjs update --machine workstation --hot --apply
 
 **首次启用**按下节冷安装并切换 Host，部署 `release-updater` 及其按 profile 分组的白名单。已有试点从旧版 `packages` 配置迁移时，先用普通 `update` 同步插件和新配置 `profiles`；旧格式不会启用更新服务。选用试点包的 profile 需要 `nodeLinker: hoisted` 和 `autoInstallPeers: false`；这会改变整个 profile 的安装布局，不改全局安装。沿用 pnpm 默认的 isolated 布局时，换版后即使 doctor 已读到新版，Host 仍可能发送旧版客户端脚本。
 
-**Firecrawl 私有配置迁移（`0.2.0-fork5+` Bundle 化）：** 启用 `@firecrawl/dsh-firecrawl` Bundle 后，包自身通过 `cordis.patch.yml` 插入单个 `id: firecrawl` 行（`@firecrawl/dsh-firecrawl/bundle`）。各机器私有 `private/machines/<机器>/machine.yaml` 的 `homePrivate` 须移除旧的 `- insert: - id: web-fetch-firecrawl`（`name: '@firecrawl/dsh-firecrawl/fetch'`），改为按 `id: firecrawl` 覆盖（否则会因重复注册 `firecrawl` provider 报错 `WEB_DUPLICATE_PROVIDER`）：
+**Firecrawl 私有配置迁移（`0.2.0-fork7+` 凭据服务化）：** 非敏感默认参数（`search.enabled`、`fetch.enabled`、`format`、`onlyMainContent`、`blockAds`、`timeoutMs`、`maxBodyChars`）已移入 [`shared/defaults.yaml`](<../shared/defaults.yaml>) 并由 `templates/web.patch.yml.njk` 统一渲染出 `- id: firecrawl` 覆盖行；API Key 改由插件每次请求通过 `ctx.credentials` 按 `apiKeyEnv`（默认 `FIRECRAWL_API_KEY`）动态读取，不再写入配置。迁移步骤：
 
-```yaml
-- id: firecrawl
-  config:
-    search:
-      enabled: false
-    fetch:
-      enabled: true
-      baseURL: !!js process.env.FIRECRAWL_BASE_URL || '<FIRECRAWL_BASE_URL>'
-      apiKey: '<FIRECRAWL_API_KEY>'
-      format: markdown
-      onlyMainContent: true
-      blockAds: true
-      timeoutMs: 25000
-      maxBodyChars: 180000
-```
+1. 删除 `private/machines/<机器>/machine.yaml` 的 `homePrivate` 中旧的 `web-fetch-firecrawl` `- insert:` 段（或旧版 `- id: firecrawl` 段）。
+2. 如需自定义端点，在 `machine.yaml` 顶层新增 `firecrawl:` 字段（省略则使用 Firecrawl 公共 API；支持字面量 URL 或 `!!js` 表达式）：
+
+   ```yaml
+   firecrawl:
+     baseURL: https://firecrawl.example.invalid
+   ```
+
+3. 把 API Key 写入目标机器的 `$DSH_HOME/.credentials.yaml`（默认 `~/.dsh/.credentials.yaml`），保留已有 `refs` 和 `records`，并确保权限为 `0600`（设置页暂不支持新增任意引用名，也没有官方 CLI 子命令）：
+
+   ```yaml
+   version: 1
+   refs:
+     FIRECRAWL_API_KEY: <你的 key>
+   ```
+
+   ```sh
+   chmod 600 ~/.dsh/.credentials.yaml
+   ```
+
+   运行中的 Host 会通过文件监听自动热重载，无需重启。
 
 `webDisabled: true` 的机器（如 `nas`）由 `templates/web.patch.yml.njk` 自动将 `firecrawl` 的 `search.enabled` 与 `fetch.enabled` 均置为 `false`，该行不注入 `web` 并保持 `active`。在 `render`、`check` 与 `update`（含 `--hot`）阶段，若私有补丁仍残留 `@firecrawl/dsh-firecrawl` 的 `- insert:` 行，配置检查会直接报错并阻止继续。
 
