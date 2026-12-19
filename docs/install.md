@@ -17,6 +17,8 @@ imChannels:
 - `telegramIdsFile` 是由服务用户读取的 JSON，如 `{"appId":"100","users":["101","102"],"chats":["101","-100123"]}`。Host 进程需要 `TELEGRAM_API_ID`、`TELEGRAM_API_HASH`；首次创建另需 `TELEGRAM_BOT_TOKEN`。确认凭据已保存后可从服务启动环境移除一次性 token。
 - `storageDir` 保存微信各账号的游标和媒体上下文。准备私有可写目录后，在「机器人」页面选择 weixin 扫码，勾选仅扫码者可用。
 
+如需接收 Telegram 收藏频道，在 `telegramIdsFile` 的 JSON 顶层增加 `"inboxChannelId":"-1001234567890"`，换成目标频道的完整标记 ID。频道单独准入，保留原 `users` 和 `chats`，不要把频道加入 `chats`。确认 Bot 有权接收新帖。切换后用一条新帖核实独立只读会话、工作区附件和归档结果，频道应保持静默。
+
 按下文的正式切换流程安装。在「机器人」页面为 Telegram 和微信留空 Agent、模型、提供方和工作目录，由聊天路由统一设置。停用单个账号时，关闭该账号的启用开关。
 
 私聊机器人，确认新会话首轮使用 `deepseek-official/deepseek-flash`、推理关闭，并通过 `run_code` 调用 `im_reply` 回复。群内普通消息只入库，@ 机器人或直接回复它才会触发助手。

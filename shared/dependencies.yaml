@@ -278,8 +278,8 @@ packages:
     feature: imChannels
     patchOnly: true
     policy: release
-    version: 0.3.0
-    url: https://github.com/TTTPOB/dsh-im-channels/releases/download/v0.3.0/dsh-im-channels-0.3.0.tgz
+    version: 0.4.0
+    url: https://github.com/TTTPOB/dsh-im-channels/releases/download/v0.4.0/dsh-im-channels-0.4.0.tgz
   - package: dsh-web-mobile
     hotUpdate: true
     scope: profile

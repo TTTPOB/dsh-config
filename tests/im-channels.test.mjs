@@ -62,7 +62,7 @@ test('the two connectors use independent paths and Telegram loads current IDs on
   assert.equal(weixin.config.storageDir, channels.storageDir);
   const load = new Function(`return (${telegram.config.bot.__jsExpr})`);
   const bot = { appId: '101', users: ['202', '303'], chats: ['202', '-404'] };
-  for (const current of [bot, { ...bot, users: bot.users.slice(1) }]) {
+  for (const current of [bot, { ...bot, inboxChannelId: '-1001234567890' }, { ...bot, users: bot.users.slice(1) }]) {
     writeFileSync(channels.telegramIdsFile, JSON.stringify(current));
     assert.deepEqual(load(), current);
   }
