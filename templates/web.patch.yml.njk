@@ -54,6 +54,8 @@
       name: dsh-im-channels/chat-router
       config:
         agentPreset: assistant
+        routes: !!js >-
+          JSON.parse(process.getBuiltinModule('node:fs').readFileSync([[ machine.imChannels.telegramIdsFile | quote ]], 'utf8')).routes ?? []
         provider: deepseek-official
         model: deepseek-flash
         initialEffort: 'off'

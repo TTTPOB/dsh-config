@@ -375,7 +375,7 @@ export function preserveLiveRows(renderedText, liveText, retire = [], bundled = 
 // Retire stale home patch inserts without disabling the base and web bundle rows.
 export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
   return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? []),
-    'im-assistant-model', ...(machine.imChannels ? [] : ['preset-assistant'])])];
+    'im-assistant-model', ...(machine.imChannels ? [] : ['preset-assistant', 'preset-assistant-async'])])];
 }
 
 // Retire stale web patch inserts while keeping unrelated private and UI-owned rows.

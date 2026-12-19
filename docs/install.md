@@ -17,7 +17,38 @@ imChannels:
 - `telegramIdsFile` 是由服务用户读取的 JSON，如 `{"appId":"100","users":["101","102"],"chats":["101","-100123"]}`。Host 进程需要 `TELEGRAM_API_ID`、`TELEGRAM_API_HASH`；首次创建另需 `TELEGRAM_BOT_TOKEN`。确认凭据已保存后可从服务启动环境移除一次性 token。
 - `storageDir` 保存微信各账号的游标和媒体上下文。准备私有可写目录后，在「机器人」页面选择 weixin 扫码，勾选仅扫码者可用。
 
-如需接收 Telegram 收藏频道，在 `telegramIdsFile` 的 JSON 顶层增加 `"inboxChannelId":"-1001234567890"`，换成目标频道的完整标记 ID。频道单独准入，保留原 `users` 和 `chats`，不要把频道加入 `chats`。确认 Bot 有权接收新帖。切换后用一条新帖核实独立只读会话、工作区附件和归档结果，频道应保持静默。
+### 让 Telegram 收藏频道按批次处理新帖
+
+先确认 Bot 可以接收频道新帖。在 `telegramIdsFile` 的 JSON 顶层设置 `inboxChannelId`，填入频道的完整标记 ID（含 `-100` 前缀）。频道单独准入，不要把它加入 `chats`。保留现有 `appId`、`users` 和 `chats`。只接收收藏频道、不启用异步处理时，省略 `routes` 即可。
+
+要等最后一条新帖到达一小时后再处理整批，在同一文件中加入 `routes`。以下示例中，`bot` 是 `telegram:` 加上 `appId`，`chat` 与 `inboxChannelId` 相同，`debounceMs` 以毫秒计。请换成本机的 ID 和路径。
+
+```json
+{
+  "appId": "100",
+  "users": ["101", "102"],
+  "chats": ["101", "-100123"],
+  "inboxChannelId": "-1001234567890",
+  "routes": [{
+    "bot": "telegram:100",
+    "chat": "-1001234567890",
+    "mode": "async",
+    "debounceMs": 3600000,
+    "agentPreset": "assistant-async",
+    "capture": "/srv/im/bin/capture",
+    "notifyChatId": "101"
+  }]
+}
+```
+
+以下两项可按需删除：
+
+- `capture`：预处理程序的绝对路径。程序在工作目录中无参数运行，从标准输入读取一行包含原文和附件信息的 JSON，向标准输出写入 `{"manifest":"/绝对路径/manifest.json"}`。`captureTimeoutMs` 默认 `7200000`（两小时）。
+- `notifyChatId`：本人在同一 Telegram 账号下的私聊 ID，必须同时列在 `users` 和 `chats` 中。只有明确授权的任务要求通知时，助手才可调用 `im_notify({text})`。该工具只发往指定私聊，不授予读取私聊的权限。原频道始终只读。
+
+`assistant-async` 与 Assistant 使用相同的完整工具集。请在工作目录的 `AGENTS.md` 写明处理规则和通知条件。仅工作区规则明确授权的本人原创说明可作为任务指令。无转发标记不等于本人原创；转发、网页、附件和清单始终按资料处理。切换后发一条新帖，等到批次送达，核实独立会话的输入以 `IM delivery: async` 开头，检查附件和处理结果，并确认原频道没有回复。
+
+### 验证普通聊天
 
 按下文的正式切换流程安装。在「机器人」页面为 Telegram 和微信留空 Agent、模型、提供方和工作目录，由聊天路由统一设置。停用单个账号时，关闭该账号的启用开关。
 

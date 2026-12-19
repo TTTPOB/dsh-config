@@ -31,9 +31,22 @@ test('IM routes to a separate daily-tool preset without changing the Web default
   const daily = before.home.find(row => row.config?.id === 'standard-ptc');
   const tools = row => row.config.plugins.filter(plugin => plugin.id !== 'persona');
   assert.deepEqual(tools(assistant), tools(daily));
-  assert.deepEqual(home.filter(row => row !== assistant), before.home);
+  const batch = home.find(row => row.config?.id === 'assistant-async');
+  assert.deepEqual(tools(batch), tools(assistant));
+  const persona = row => row.config.plugins.find(plugin => plugin.id === 'persona').config.prefix;
+  assert.notEqual(persona(batch), persona(assistant));
+  assert.notEqual(persona(batch), persona(daily));
+  assert.deepEqual(home.filter(row => row !== assistant && row !== batch), before.home);
   assert.deepEqual(web.filter(row => !row.id.startsWith('im-')), before.web);
   assert.ok(!before.web.some(row => row.id.startsWith('im-')));
+});
+
+test('disabling IM removes both live presets without changing the non-IM patch', t => {
+  const { channels, render } = fixture(t);
+  const enabled = render(channels);
+  const disabled = render();
+  const merged = preserveLiveRows(disabled.homeText, enabled.homeText, homeRetiredRows({}));
+  assert.deepEqual(validatePatch(merged.text).map(row => row.entry), disabled.home);
 });
 
 test('upgrading a live home patch retires the old model hook even when IM stays enabled', t => {
@@ -62,8 +75,16 @@ test('the two connectors use independent paths and Telegram loads current IDs on
   assert.equal(weixin.config.storageDir, channels.storageDir);
   const load = new Function(`return (${telegram.config.bot.__jsExpr})`);
   const bot = { appId: '101', users: ['202', '303'], chats: ['202', '-404'] };
-  for (const current of [bot, { ...bot, inboxChannelId: '-1001234567890' }, { ...bot, users: bot.users.slice(1) }]) {
+  const router = web.find(row => row.name === 'dsh-im-channels/chat-router');
+  const loadRoutes = new Function(`return (${router.config.routes.__jsExpr})`);
+  const inbox = { ...bot, inboxChannelId: '-1001234567890' };
+  const route = { bot: `telegram:${bot.appId}`, chat: inbox.inboxChannelId, mode: 'async',
+    debounceMs: 3600000, agentPreset: 'assistant-async' };
+  const notify = { ...route, capture: join(channels.cwd, 'capture'), notifyChatId: bot.users[0] };
+  for (const current of [bot, inbox, { ...inbox, routes: [route] }, { ...inbox, routes: [notify] },
+    { ...bot, users: bot.users.slice(1) }]) {
     writeFileSync(channels.telegramIdsFile, JSON.stringify(current));
     assert.deepEqual(load(), current);
+    assert.deepEqual(loadRoutes(), current.routes ?? []);
   }
 });
