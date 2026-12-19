@@ -1401,6 +1401,10 @@ function compareVersions(a, b) {
 	}
 	return pa.length - pb.length;
 }
+var prereleaseTag = /(?:^|[^a-z])(?:rc|alpha|beta|pre)(?:[^a-z]|$)/i;
+function isPrereleaseVersion(version) {
+	return import_semver.default.prerelease(version)?.some((id) => prereleaseTag.test(String(id))) ?? false;
+}
 function releaseTarget(source, spec, version) {
 	const current = release(source);
 	const target = release(spec);
@@ -1441,7 +1445,7 @@ async function githubReleases(bundle, signal) {
 				version,
 				spec: asset.browser_download_url,
 				publishedAt: row.published_at,
-				prerelease: row.prerelease || !!import_semver.default.prerelease(version)
+				prerelease: row.prerelease || isPrereleaseVersion(version)
 			});
 		}
 		if (!response.headers.get("link")?.includes("rel=\"next\"")) break;

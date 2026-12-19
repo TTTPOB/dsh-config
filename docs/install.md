@@ -261,7 +261,7 @@ CLI 在换版前备份受影响 profile 的 `package.json`、`pnpm-lock.yaml`、
 
 若遇到匿名限流，可以等配额恢复，或在 **Web Host 进程的环境** 中设置 `DSH_RELEASE_GITHUB_TOKEN`（只需读取目标仓库 Releases 的权限）。使用 systemd 时，通过服务的私有 `EnvironmentFile` 注入，在下次启动时生效；不要把 token 写进清单、patch 或仓库。令牌只用于向 `api.github.com` 查询版本，不参与 pnpm 下载；私有制品下载鉴权不在此功能范围内。
 
-插件页沿用原生版本选择器，实际来源仍为 GitHub Release。列表过滤草稿、不匹配的制品及不高于当前版本的发布；GitHub 预发布和带 SemVer 预发布后缀的版本都归入预发布。确认时重新查询，目标消失或查询失败不会卸载现用版本。列表仅按资产名匹配，不预下载验证兼容性；实际安装由 Plugin Manager 校验包名、版本、Bundle 和兼容性，失败尝试恢复旧包。需要新构建脚本批准的包不走这条路径。
+插件页沿用原生版本选择器，实际来源仍为 GitHub Release。列表过滤草稿、不匹配的制品及不高于当前版本的发布；GitHub 标记为预发布的版本，以及预发布标识含 `rc`、`alpha`、`beta`、`pre`（不区分大小写，如 `1.0.0-rc.1`、`0.4.5-fork1-rc.1`）的版本归入预发布；仅含 `-forkN` 等后缀的版本按正式版展示。确认时重新查询，目标消失或查询失败不会卸载现用版本。列表仅按资产名匹配，不预下载验证兼容性；实际安装由 Plugin Manager 校验包名、版本、Bundle 和兼容性，失败尝试恢复旧包。需要新构建脚本批准的包不走这条路径。
 
 **升级 DSH 时复验版本选择器。** `release-updater` 在 `listBundles` 中为符合条件的包标记 `update: 'registry'`，借用 Web 原生版本选择器；`listVersions` 提供 GitHub 版本，`updateBundle` 处理确认。升级后在隔离环境确认试点包能打开选择器、确认时仍按 Release URL 安装、普通包继续走原生流程。若上游改变标记、返回结构或确认参数，先复查这三个接口，不要把 Release URL 改成 npm 来源。
 

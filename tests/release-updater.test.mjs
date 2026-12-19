@@ -289,6 +289,35 @@ test('fork and prerelease identifiers compare numeric chunks numerically', async
   );
 });
 
+test('only GitHub prereleases or rc/alpha/beta/pre identifiers are classified as prerelease', async t => {
+  const rows = [
+    published('0.2.0-fork6'),
+    { ...published('0.2.0-fork7'), prerelease: true },
+    published('0.4.5-fork1-rc.1'),
+    published('1.0.0-rc.1'),
+    published('1.0.0-RC.2'),
+    published('1.0.0-beta.2'),
+    published('1.0.0-alpha.1'),
+    published('1.0.0-pre.1'),
+    published('1.0.0-source1'),
+  ];
+  github(t, rows);
+  const { manager } = fixture({ bundle: { source: asset('0.1.0'), version: '0.1.0' } });
+  const list = await manager.listVersions(pkg);
+  const flags = Object.fromEntries(list.versions.map(v => [v.version, v.prerelease]));
+  assert.deepEqual(flags, {
+    '0.2.0-fork6': false,
+    '0.2.0-fork7': true,
+    '0.4.5-fork1-rc.1': true,
+    '1.0.0-rc.1': true,
+    '1.0.0-RC.2': true,
+    '1.0.0-beta.2': true,
+    '1.0.0-alpha.1': true,
+    '1.0.0-pre.1': true,
+    '1.0.0-source1': false,
+  });
+});
+
 test('delegates unchanged outside the opted-in live profile path', async () => {
   for (const opts of [
     { packages: [] }, { hmr: false }, { bundle: { name: 'other' } }, { bundle: { enabled: false } },

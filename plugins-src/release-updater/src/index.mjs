@@ -47,6 +47,13 @@ function compareVersions(a, b) {
   return pa.length - pb.length;
 }
 
+const prereleaseTag = /(?:^|[^a-z])(?:rc|alpha|beta|pre)(?:[^a-z]|$)/i;
+
+// Treat fork-only suffixes like -forkN as stable unless GitHub marks them or an identifier carries a prerelease tag.
+function isPrereleaseVersion(version) {
+  return semver.prerelease(version)?.some(id => prereleaseTag.test(String(id))) ?? false;
+}
+
 export function releaseTarget(source, spec, version) {
   const current = release(source);
   const target = release(spec);
@@ -85,7 +92,7 @@ async function githubReleases(bundle, signal) {
       const version = row.tag_name.slice(1);
       const asset = row.assets.find(item => item.state === 'uploaded' && releaseTarget(bundle.source, item.browser_download_url, version));
       if (asset) releases.push({ version, spec: asset.browser_download_url, publishedAt: row.published_at,
-        prerelease: row.prerelease || !!semver.prerelease(version) });
+        prerelease: row.prerelease || isPrereleaseVersion(version) });
     }
     if (!response.headers.get('link')?.includes('rel="next"')) break;
   }
