@@ -46,4 +46,28 @@
     showTps: false
     providerQuotas:
 [[ providerQuotasYaml ]]
+[% endif %][% if machine.imChannels %]
+- id: im-session-commands
+  disabled: true
+- insert:
+    - id: im-chat-router
+      name: dsh-im-channels/chat-router
+      config:
+        agentPreset: assistant
+        provider: deepseek-official
+        model: deepseek-flash
+        cwd: [[ machine.imChannels.cwd | quote ]]
+    - id: im-telegram-store
+      name: '@deepseek-ai/dsh-im-telegram-store'
+    - id: im-connector-telegram
+      name: dsh-im-channels/telegram
+      config:
+        bot: !!js >-
+          JSON.parse(process.getBuiltinModule('node:fs').readFileSync([[ machine.imChannels.telegramIdsFile | quote ]], 'utf8'))
+      isolate: { http: im }
+    - id: im-connector-weixin
+      name: dsh-im-channels/weixin
+      isolate: { http: im }
+      config:
+        storageDir: [[ machine.imChannels.storageDir | quote ]]
 [% endif %][[ machine.webPrivate ]]

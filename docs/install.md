@@ -2,6 +2,23 @@
 
 本指南管理个人 DSH 的安装、配置应用与维护切换。源码开发和成品验收见[隔离测试](testing.md)。在每台目标机器上执行命令；`--machine` 选择私有参数，不会连接远程服务器。
 
+## 为 Web 启用 Telegram 和微信
+
+在选定机器的私有参数中加入以下字段，将示例换为本机绝对路径。此项会安装官方 IM 组合包、Telegram Store 和 [DSH IM Channels](https://github.com/TTTPOB/dsh-im-channels)，并启用「机器人」页面。
+
+```yaml
+imChannels:
+  cwd: /srv/assistant
+  storageDir: /srv/im/weixin
+  telegramIdsFile: /srv/im/telegram-ids.json
+```
+
+- `cwd` 是聊天的工作目录。Assistant 沿用日用 PTC 工具，独立会话共用这个目录。把称呼、偏好和个人工作规则写进目录内的 `AGENTS.md`。获准的群成员和私聊用户都可调用完整工具集。
+- `telegramIdsFile` 是由服务用户读取的 JSON，如 `{"appId":"100","users":["101","102"],"chats":["101","-100123"]}`。Host 进程需要 `TELEGRAM_API_ID`、`TELEGRAM_API_HASH`；首次创建另需 `TELEGRAM_BOT_TOKEN`。确认凭据已保存后可从服务启动环境移除一次性 token。
+- `storageDir` 保存微信各账号的游标和媒体上下文。准备私有可写目录后，在「机器人」页面选择 weixin 扫码，勾选仅扫码者可用，Agent 字段留空。
+
+按下文的正式切换流程安装。向原 Bot 私聊，核实首轮使用 `deepseek-official/deepseek-flash`、推理关闭，且通过 `run_code` 调用 `im_reply` 回复。群内普通消息只入库，@ 或直接回复才触发。停用某个账号用「机器人」页面的启用开关。
+
 ## 1. 准备目标
 
 使用 Node.js 24 与 pnpm 11.24.0。选择已验证的 dsh-config Git 提交，完整安装仓库依赖（包括 Nunjucks 开发依赖）：

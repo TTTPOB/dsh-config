@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import YAML from 'yaml';
 import { summarizeFiles, summarizeAgentsMd, formatDoctor, validationMessage } from './report.mjs';
-import { root, readYaml, readDependencyCatalog, bundledPackages, hotUpdateProfiles, resolveDependencyTargets, renderMachine, assertBundleMigration, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, webRetiredRows, planAgentsMd } from './lib.mjs';
+import { root, readYaml, dependencyFeatures, readDependencyCatalog, bundledPackages, hotUpdateProfiles, resolveDependencyTargets, renderMachine, assertBundleMigration, validatePatch, resolvesFromProfile, preserveLiveRows, homeRetiredRows, webRetiredRows, planAgentsMd } from './lib.mjs';
 import { resolveManagedHome } from './local-plugins.mjs';
 import { withCandidates } from './candidate-assets.mjs';
 import { planHotUpdate, applyHotBundles } from './hot-update.mjs';
@@ -65,7 +65,7 @@ export function deploymentTargets(machine, snapshotDir, catalog) {
   const installation = structuredClone(machine.installation ?? {});
   const deployment = machine.deployment;
   if (!deployment?.globalWorkspacePath) {
-    return resolveDependencyTargets(snapshotDir, installation, catalog, machine.features, machine.quota);
+    return resolveDependencyTargets(snapshotDir, installation, catalog, dependencyFeatures(machine), machine.quota);
   }
   validateDeployment(deployment);
   if (!existsSync(deployment.globalWorkspacePath)) throw new Error('Missing local deployment.globalWorkspacePath target; check pnpm global installation or provide an explicit override');
@@ -80,7 +80,7 @@ export function deploymentTargets(machine, snapshotDir, catalog) {
     if (name === 'web') installation.webPackage = merged;
     else installation.profiles[name] = merged;
   }
-  return resolveDependencyTargets(snapshotDir, installation, catalog, machine.features, machine.quota,
+  return resolveDependencyTargets(snapshotDir, installation, catalog, dependencyFeatures(machine), machine.quota,
     { declaredInstallation: machine.installation });
 }
 
@@ -134,15 +134,19 @@ export async function inspectInstallation(machine, targets) {
         check.installedVersion = installed.version;
         check.manifestPath = installed.manifestPath;
         if (installed.version !== target.version) issues.push({ profile: name, name: target.name, status: 'installed-version-mismatch', expected: target.version, actual: installed.version });
-        try {
-          const selected = loader.version === 'v2'
-            ? loader.resolveSync(parentURL, { specifier: target.name, attributes: {} })
-            : loader.resolveSync(target.name, parentURL, {});
-          const entry = fileURLToPath(selected.url);
-          check.entry = entry;
-          if (!existsSync(entry) || /\.tsx?$/.test(entry)) issues.push({ profile: name, name: target.name, status: 'invalid-built-entry', entry, manifestPath: installed.manifestPath, reason: !existsSync(entry) ? 'resolved-file-not-found' : 'resolved-to-typescript-source' });
-        } catch (error) {
-          issues.push({ profile: name, name: target.name, status: 'missing-built-entry', manifestPath: installed.manifestPath, reason: error.code ?? error.name, detail: error.message });
+        const imports = target.entrypoints?.map(path => `${target.name}/${path}`) ?? [target.name];
+        for (const specifier of imports) {
+          try {
+            const selected = loader.version === 'v2'
+              ? loader.resolveSync(parentURL, { specifier, attributes: {} })
+              : loader.resolveSync(specifier, parentURL, {});
+            const entry = fileURLToPath(selected.url);
+            check.entry ??= entry;
+            if (target.entrypoints) (check.entries ??= {})[specifier] = entry;
+            if (!existsSync(entry) || /\.tsx?$/.test(entry)) issues.push({ profile: name, name: target.name, status: 'invalid-built-entry', entry, manifestPath: installed.manifestPath, reason: !existsSync(entry) ? 'resolved-file-not-found' : 'resolved-to-typescript-source' });
+          } catch (error) {
+            issues.push({ profile: name, name: target.name, specifier, status: 'missing-built-entry', manifestPath: installed.manifestPath, reason: error.code ?? error.name, detail: error.message });
+          }
         }
         const manifest = json(installed.manifestPath);
         const conflict = boot.evaluatePluginCompatibility(manifest, exemptions);
@@ -291,7 +295,7 @@ export async function updateMachine(machinePath, label, apply = false, dependenc
   if (live) machine.deployment = normalizeDeployment(machine.deployment, dependencies.discovery);
   const targets = live
     ? deploymentTargets(machine, join(dirname(machinePath), 'snapshot'), catalog)
-    : resolveDependencyTargets(join(dirname(machinePath), 'snapshot'), machine.installation, catalog, machine.features, machine.quota);
+    : resolveDependencyTargets(join(dirname(machinePath), 'snapshot'), machine.installation, catalog, dependencyFeatures(machine), machine.quota);
   const blocked = targets.entries.filter(row => row.status.startsWith('blocked'));
   const preview = { input: live ? 'live' : 'offline', entries: targets.entries, blocked: blocked.length, apply: false };
   if (live) preview.declarationDrift = targets.declarationDrift;

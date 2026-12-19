@@ -139,7 +139,17 @@ function providerQuotas(quota, defaults, providers) {
   });
 }
 
+export function dependencyFeatures(machine) {
+  return { ...machine.features, imChannels: machine.imChannels !== undefined };
+}
+
 export function validateMachine(machine) {
+  if (machine.imChannels !== undefined) {
+    for (const key of ['cwd', 'storageDir', 'telegramIdsFile']) {
+      const path = machine.imChannels?.[key];
+      assert.ok(typeof path === 'string' && isAbsolute(path), `imChannels.${key} must be an absolute path`);
+    }
+  }
   assert.equal(machine.schemaVersion, 1, 'Unsupported machine schema');
   if (machine.agentsMd !== undefined && typeof machine.agentsMd !== 'string') throw new Error('agentsMd must be a Markdown string');
   if (machine.firecrawl !== undefined) {
@@ -364,12 +374,14 @@ export function preserveLiveRows(renderedText, liveText, retire = [], bundled = 
 
 // Retire stale home patch inserts without disabling the base and web bundle rows.
 export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
-  return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? [])])];
+  return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? []),
+    ...(machine.imChannels ? [] : ['preset-assistant', 'im-assistant-model'])])];
 }
 
 // Retire stale web patch inserts while keeping unrelated private and UI-owned rows.
 export function webRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
-  return [...new Set([...(shared.rowOps?.web?.retire ?? []), ...(machine.rowOps?.web?.retire ?? [])])];
+  return [...new Set([...(shared.rowOps?.web?.retire ?? []), ...(machine.rowOps?.web?.retire ?? []),
+    ...(machine.imChannels ? [] : ['im-session-commands', 'im-chat-router', 'im-telegram-store', 'im-connector-telegram', 'im-connector-weixin'])])];
 }
 
 const agentsMdTemplate = 'AGENTS.md.njk';
@@ -402,7 +414,7 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
   assert.match(label, /^[a-zA-Z0-9_-]+$/, 'Invalid output label');
   const machine = validateMachine(readYaml(machinePath));
   assertBundleMigration(machine, catalog);
-  const targets = resolveDependencyTargets(join(dirname(machinePath), 'snapshot'), machine.installation, catalog, machine.features, machine.quota);
+  const targets = resolveDependencyTargets(join(dirname(machinePath), 'snapshot'), machine.installation, catalog, dependencyFeatures(machine), machine.quota);
   machine.installation = { globalWorkspace: targets.globalWorkspace, webPackage: targets.profiles.web };
   const output = join(generatedDir ?? join(root, 'generated'), label);
   const shared = readYaml(join(root, 'shared/defaults.yaml'));
@@ -432,6 +444,7 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
   if (Object.keys(profiles).length) shared.localPlugins.push({
     id: 'release-updater', module: 'release-updater.mjs', config: { profiles },
   });
+  if (machine.imChannels) shared.localPlugins.push({ id: 'im-assistant-model', module: 'im-assistant-model.mjs', config: {} });
   const localPlugins = planLocalPlugins(resolveLocalPlugins(shared.localPlugins, machine, { home: deploymentHome }));
   if (localPlugins.length) {
     // Local modules live outside the profile directory, which HMR's recomposition does not compare; watch their
@@ -484,6 +497,14 @@ export function readDependencyCatalog() {
     assert.ok(['release', 'registry'].includes(item.policy), 'Invalid dependency policy');
     assert.match(item.version, exactVersion, 'Dependency version must be exact');
     assert.equal(typeof item.package, 'string', 'Missing package name');
+    if (item.entrypoints !== undefined) {
+      assert.ok(Array.isArray(item.entrypoints) && item.entrypoints.length && item.entrypoints.every(path =>
+        typeof path === 'string' && /^[\w-]+(?:\/[\w-]+)*$/.test(path)), 'Invalid package entrypoints');
+    }
+    if (item.feature !== undefined) {
+      assert.equal(item.scope, 'profile', 'Feature dependencies must be profile packages');
+      assert.equal(item.feature, 'imChannels', 'Unknown dependency feature');
+    }
     if (item.hotUpdate !== undefined) {
       assert.equal(typeof item.hotUpdate, 'boolean', 'Invalid hotUpdate flag');
       // Validate the source policy before candidate previews substitute local tarballs in memory.
@@ -526,6 +547,12 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
   const disableCredits = quotaEnabled === false;
   const enableCredits = !disableCredits && (accounts.length > 0 || Object.keys(accountsByProvider).length > 0);
   const packages = catalog.packages.filter(item => item.package !== credits || enableCredits);
+  for (const item of packages) {
+    if (item.feature && features[item.feature]) {
+      profiles.web.dependencies ??= {};
+      profiles.web.dependencies[item.package] ??= '';
+    }
+  }
   if (enableCredits && packages.some(item => item.package === credits)) {
     profiles.web.dependencies ??= {};
     profiles.web.dependencies[credits] ??= '';
@@ -588,6 +615,7 @@ export function resolveDependencyTargets(snapshotDir, installation, catalog = re
       }
       entries.push({ scope, ...(profile ? { profile } : {}), name: item.package, version: item.version,
         status,
+        ...(item.entrypoints ? { entrypoints: item.entrypoints } : {}),
         ...(target ? { target } : { reason: item.reason }),
         currentSources: currentSources.map(({ selector, source }) => ({ selector,
           source: source === undefined ? null : /^(file:|link:|workspace:|\/)/.test(source) ? '(local source)' : source })),

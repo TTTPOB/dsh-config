@@ -229,6 +229,57 @@ packages:
     version: 0.3.0-rc.1-fork1
     url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork4/deepseek-ai-dsh-host-authentication-token-0.3.0-rc.1-fork1.tgz
     resetSelectors: true
+  - package: "@deepseek-ai/dsh-im-bundle"
+    scope: profile
+    profiles: [web]
+    feature: imChannels
+    bundle: true
+    policy: registry
+    version: 0.3.0-rc.1
+  - package: "@deepseek-ai/dsh-im-session-commands"
+    scope: profile
+    profiles: [web]
+    feature: imChannels
+    patchOnly: true
+    policy: registry
+    version: 0.3.0-rc.1
+  - package: "@deepseek-ai/dsh-im-telegram-store"
+    scope: profile
+    profiles: [web]
+    feature: imChannels
+    patchOnly: true
+    policy: registry
+    version: 0.3.0-rc.1
+  - package: "@deepseek-ai/cordis-plugin-http"
+    scope: profile
+    profiles: [web]
+    feature: imChannels
+    patchOnly: true
+    policy: registry
+    version: 1.6.2
+  - package: "@deepseek-ai/cordis-plugin-im-core"
+    scope: profile
+    profiles: [web]
+    feature: imChannels
+    patchOnly: true
+    policy: registry
+    version: 5.0.2
+  - package: "@deepseek-ai/satori-element"
+    scope: profile
+    profiles: [web]
+    feature: imChannels
+    patchOnly: true
+    policy: registry
+    version: 4.0.2
+  - package: "dsh-im-channels"
+    entrypoints: [chat-router, telegram, weixin]
+    scope: profile
+    profiles: [web]
+    feature: imChannels
+    patchOnly: true
+    policy: release
+    version: 0.1.1
+    url: https://github.com/TTTPOB/dsh-im-channels/releases/download/v0.1.1/dsh-im-channels-0.1.1.tgz
   - package: dsh-web-mobile
     hotUpdate: true
     scope: profile
