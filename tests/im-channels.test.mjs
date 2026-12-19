@@ -21,6 +21,21 @@ function fixture(t) {
   return { channels, render };
 }
 
+test('a private IM root stages one local module and is retired when omitted', t => {
+  const { channels, render } = fixture(t);
+  const writableRoot = join(channels.cwd, '..', 'extra # files');
+  const before = render(channels);
+  const enabled = render({ ...channels, writableRoot });
+  const row = enabled.home.find(r => r.config?.writableRoot === writableRoot);
+  assert.equal(row.config.cwd, channels.cwd);
+  assert.deepEqual(enabled.web, before.web);
+  const merged = preserveLiveRows(before.homeText, enabled.homeText, homeRetiredRows({ imChannels: channels }));
+  assert.deepEqual(validatePatch(merged.text).map(r => r.entry), before.home);
+  for (const invalid of ['relative', '/', '/data/..', ['/one', '/two']]) {
+    assert.throws(() => render({ ...channels, writableRoot: invalid }), /imChannels.writableRoot/);
+  }
+});
+
 test('IM routes to a separate daily-tool preset without changing the Web default or non-IM machines', t => {
   const { channels, render } = fixture(t);
   const before = render();

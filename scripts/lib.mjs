@@ -145,6 +145,11 @@ export function dependencyFeatures(machine) {
 
 export function validateMachine(machine) {
   if (machine.imChannels !== undefined) {
+    const extra = machine.imChannels?.writableRoot;
+    if (extra !== undefined) {
+      assert.ok(typeof extra === 'string' && isAbsolute(extra) && !extra.includes('\0') && resolve(extra) !== '/',
+        'imChannels.writableRoot must be an absolute directory other than the filesystem root');
+    }
     for (const key of ['cwd', 'storageDir', 'telegramIdsFile']) {
       const path = machine.imChannels?.[key];
       assert.ok(typeof path === 'string' && isAbsolute(path), `imChannels.${key} must be an absolute path`);
@@ -375,7 +380,8 @@ export function preserveLiveRows(renderedText, liveText, retire = [], bundled = 
 // Retire stale home patch inserts without disabling the base and web bundle rows.
 export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
   return [...new Set([...(shared.rowOps?.home?.retire ?? []), ...(machine.rowOps?.home?.retire ?? []),
-    'im-assistant-model', ...(machine.imChannels ? [] : ['preset-assistant', 'preset-assistant-async'])])];
+    'im-assistant-model', ...(machine.imChannels?.writableRoot ? [] : ['im-writable-root']),
+    ...(machine.imChannels ? [] : ['preset-assistant', 'preset-assistant-async'])])];
 }
 
 // Retire stale web patch inserts while keeping unrelated private and UI-owned rows.
@@ -440,6 +446,10 @@ export function renderMachine(machinePath, label, catalog = readDependencyCatalo
     globalWorkspace: JSON.stringify(machine.installation.globalWorkspace, null, 2) + '\n',
     webPackage: JSON.stringify(machine.installation.webPackage, null, 2) + '\n',
   };
+  if (machine.imChannels?.writableRoot) {
+    const { cwd, writableRoot } = machine.imChannels;
+    shared.localPlugins.push({ id: 'im-writable-root', module: 'im-writable-root.mjs', config: { cwd, writableRoot } });
+  }
   const profiles = hotUpdateProfiles(catalog);
   if (Object.keys(profiles).length) shared.localPlugins.push({
     id: 'release-updater', module: 'release-updater.mjs', config: { profiles },
