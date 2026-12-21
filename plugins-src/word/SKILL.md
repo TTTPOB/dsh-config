@@ -277,7 +277,7 @@ return { deletedParagraphs: doomed.length, tablesLeft: left.items.length };
 ## Zotero
 
 
-1. Take real items, with their Zotero URI and CSL-JSON, from the Zotero MCP. Never invent metadata or local item IDs.
+1. Run `ztc cite KEY...` and map each `ok` item's `uri` and `csl` (as `itemData`) to `word_zotero_insert_citation`. Never invent metadata or local item IDs.
 2. `word_zotero_inspect` shows the document's Zotero fields and preferences. A document without preferences needs `style_id` on its first citation.
 3. Insert with `word_zotero_insert_citation` or `word_zotero_insert_bibliography` at `anchor_text` and `position`. Change the style with `word_zotero_set_style`; `word_zotero_refresh` renders the fields again.
 4. Refresh runs Zotero's macro asynchronously: `refreshTriggered` means it started, not that it finished. Confirm the formatted text with `word_zotero_inspect`, and inspect before retrying an uncertain write. The document must be saved.
