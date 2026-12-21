@@ -182,6 +182,31 @@ test('image tool reads local bytes, preserves arguments and rejects missing path
   assert.equal(requests.length,count);
 });
 
+test('Zotero tool descriptions and embedded word skill stay decoupled from data-fetch layers',async t=>{
+  const f=register(t,config({autoHide:false}));
+  const zoteroTools=[...f.tools.entries()].filter(([name])=>name.startsWith('word_zotero_'));
+  assert.equal(zoteroTools.length,5);
+  for(const [name,tool] of zoteroTools){
+    const text=JSON.stringify({description:tool.description,parameters:tool.parameters});
+    assert.doesNotMatch(text,/\b(ztc|MCP|word-zotero)\b/i,name+' must not mention ztc/MCP/word-zotero');
+  }
+  const insert=f.tools.get('word_zotero_insert_citation');
+  assert.match(insert.description,/uri/i);
+  assert.match(insert.description,/itemData/);
+  assert.match(insert.description,/style_id/);
+  assert.match(insert.description,/refreshTriggered/);
+  assert.match(insert.description,/pendingFormatting/);
+  assert.match(insert.description,/word_zotero_inspect/);
+  assert.equal(insert.parameters.properties.items.items.additionalProperties,false);
+  assert.deepEqual(insert.parameters.properties.items.items.required,['uri','itemData']);
+  const skill=await f.providers.get('dsh-word').get();
+  assert.doesNotMatch(skill.content,/\b(ztc|MCP|word-zotero)\b/i);
+  assert.match(skill.content,/word_zotero_inspect/);
+  assert.match(skill.content,/word_zotero_insert_citation/);
+  assert.match(skill.content,/style_id/);
+  assert.match(skill.content,/refreshTriggered/);
+});
+
 test('Zotero tools bind each action to the taskpane document and preserve item data and helper results',async t=>{
   let documentUrl='file:///C:/Documents/First%20paper.docx';
   const result={document:{url:documentUrl},fields:[{kind:'citation',code:'ADDIN ZOTERO_ITEM data',text:'(Example, 2024)'}],preferences:{style:'test-style'},refresh:{status:'pending'}};

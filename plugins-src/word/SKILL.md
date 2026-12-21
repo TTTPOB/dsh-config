@@ -276,10 +276,9 @@ return { deletedParagraphs: doomed.length, tablesLeft: left.items.length };
 
 ## Zotero
 
-
-1. Run `ztc cite KEY...` and map each `ok` item's `uri` and `csl` (as `itemData`) to `word_zotero_insert_citation`. Never invent metadata or local item IDs.
-2. `word_zotero_inspect` shows the document's Zotero fields and preferences. A document without preferences needs `style_id` on its first citation.
-3. Insert with `word_zotero_insert_citation` or `word_zotero_insert_bibliography` at `anchor_text` and `position`. Change the style with `word_zotero_set_style`; `word_zotero_refresh` renders the fields again.
-4. Refresh runs Zotero's macro asynchronously: `refreshTriggered` means it started, not that it finished. Confirm the formatted text with `word_zotero_inspect`, and inspect before retrying an uncertain write. The document must be saved.
+1. `word_zotero_inspect` reads the document's native Zotero fields (`kind`, `text`, `start`, and `citationID`/`uris` for citations) and preferences. A document without preferences needs `style_id` on its first citation; existing preferences are preserved.
+2. `word_zotero_insert_citation` accepts caller-supplied `items[]`, each with a real `uri` and CSL-JSON `itemData` (plus optional `locator`, `label`, `prefix`, `suffix`, `suppressAuthor`). Extra properties are rejected. Never invent metadata or guess local `itemID`/`libraryID`.
+3. Insert citations or a bibliography with `word_zotero_insert_citation` / `word_zotero_insert_bibliography` at `anchor_text` and `position` (`before`, `after`, `replace`, `end`, `selection`). Change the CSL style with `word_zotero_set_style`; `word_zotero_refresh` re-renders fields. `refresh` defaults to `true` on insertion and style changes.
+4. Refresh dispatches Zotero's official macro asynchronously: `refreshTriggered` means it started, not that formatting finished, and `pendingFormatting` detects only blank or placeholder results. Confirm formatted text with `word_zotero_inspect`, and inspect before retrying an uncertain or timed-out write (writes are never automatically replayed). The document must be saved.
 
 Never write citations as plain text or hand-made field codes. The Zotero citation picker is not automated.

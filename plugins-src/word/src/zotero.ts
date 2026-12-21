@@ -49,7 +49,7 @@ export function registerZoteroTools(
       items: {
         type: 'array',
         description:
-          'Real Zotero item URIs and CSL-JSON from ztc cite KEY... (map each ok item\'s uri and csl as itemData); never invent metadata or guess local itemID/libraryID.',
+          'Zotero citation items, each providing the real item uri and CSL-JSON itemData (plus optional locator, label, prefix, suffix, suppressAuthor). Never invent metadata or guess local itemID/libraryID.',
         items: {
           type: 'object',
           properties: {
@@ -70,7 +70,7 @@ export function registerZoteroTools(
       refresh: zoteroRefresh,
     },
     ['items'],
-    'Insert a native Zotero citation into the taskpane-bound Word document. Supply real item data from ztc cite KEY... (map each ok item\'s uri and csl as itemData). The helper requires style_id when the document has no Zotero preferences and preserves existing preferences. Does not automate the Add/Edit Citation picker.',
+    'Insert a native Zotero citation into the taskpane-bound Word document. Accepts caller-supplied real Zotero item URIs and CSL-JSON itemData. Requires style_id when the document has no Zotero preferences and preserves existing preferences. Does not automate the Add/Edit Citation picker.',
   );
   zotero(
     'insert_bibliography',

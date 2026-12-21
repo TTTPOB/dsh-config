@@ -53,7 +53,7 @@ helper 的部署与接口见 ops 仓库的 Office Helper 文档。页面在 Wind
 
 ## Zotero 原生引文
 
-先运行 Zotero、加载官方 Word 模板，并保存目标文档。引文项的 URI 和 CSL-JSON 从 Zotero 读取。没有 Zotero preferences 的文档首次插入需指定 CSL 样式；已有 preferences 保留。当前支持正文 Field 引文，脚注、尾注和 Bookmark 引文插入不支持。
+先运行 Zotero、加载官方 Word 模板，并保存目标文档。调用方为引文项提供真实 Zotero URI 和 CSL-JSON（`itemData`），不得虚构元数据或猜测本地 ID。没有 Zotero preferences 的文档首次插入需指定 CSL 样式；已有 preferences 保留。当前支持正文 Field 引文，脚注、尾注和 Bookmark 引文插入不支持。
 
 | 工具 | 用途 |
 |---|---|
@@ -64,6 +64,8 @@ helper 的部署与接口见 ops 仓库的 Office Helper 文档。页面在 Wind
 | word_zotero_set_style | 切换 CSL 样式 |
 
 refreshTriggered 只表示官方宏已触发，不代表刷新完成；pendingFormatting 只检测空白或占位符。刷新或改样式后用 inspect 核对实际引文与书目文字。
+
+需要通过 `ztc cite` 编排引文获取、部分失败处理、字段映射与防重复时，安装并使用独立的 [word-zotero skill](<../skills/word-zotero/SKILL.md>)（部署方式见[决策 0003](<../docs/decisions/0003-word-zotero-skill-boundary.md>)）。
 
 ## 写入与检查
 
