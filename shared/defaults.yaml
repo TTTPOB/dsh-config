@@ -28,6 +28,9 @@ localPlugins:
   - id: run-code-description-default
     module: run-code-description-default.mjs
     config: {}
+  - id: child-no-proxy-ipv6
+    module: child-no-proxy-ipv6.mjs
+    config: {}
   - id: agy-image-recovery
     module: agy-image-recovery.mjs
     config:

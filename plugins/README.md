@@ -20,6 +20,10 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 [run-code-description-default.mjs](<run-code-description-default.mjs>) 在 Qwen 模型完成 `run_code` 调用时，将缺失或无效的 `description` 补为 `[placeholder]`。其他模型、增量事件和无法解析为 JSON 对象的参数保持原样；执行器仍负责工具校验。
 
+## 子进程代理绕过列表
+
+[child-no-proxy-ipv6.mjs](<child-no-proxy-ipv6.mjs>) 在 `ctx.subprocess` 启动子进程时，从 `no_proxy`/`NO_PROXY` 中去掉 DSH 为 undici 追加的 `[::1]`。Python httpx 无法解析这一项，会报 `Invalid port: ':1]'`。插件包装 `spawn` 和 `spawnTerminal`，覆盖 Bash、终端以及走该服务的其他子进程。MCP stdio 和其他直接调用 `scrubbedParentEnv()` 的子进程不在覆盖范围内。去掉这一项后，启用 `NODE_USE_ENV_PROXY` 的 Node 子进程访问 `http://[::1]` 时不再绕过代理。
+
 ## 提示词规则
 
 [prompt-rules](<prompt-rules/index.mjs>) 是本仓库唯一改写系统提示词的插件，在 home 挂载一次，覆盖所有 preset。它接在 `system-prompt/assemble` 的 `await next()` 之后，对最终组装结果按顺序应用规则；不改工具 schema、可见性或执行权限，Native 模式的工具声明由 provider 持有，规则改不到。
