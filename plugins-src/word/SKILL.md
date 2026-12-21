@@ -276,9 +276,11 @@ return { deletedParagraphs: doomed.length, tablesLeft: left.items.length };
 
 ## Zotero
 
+Prerequisites: Zotero is running, Word has loaded the official Zotero template, and the target document is saved. Only body Field citations are supported; footnote, endnote, and Bookmark citation insertion are unsupported.
+
 1. `word_zotero_inspect` reads the document's native Zotero fields (`kind`, `text`, `start`, and `citationID`/`uris` for citations) and preferences. A document without preferences needs `style_id` on its first citation; existing preferences are preserved.
-2. `word_zotero_insert_citation` accepts caller-supplied `items[]`, each with a real `uri` and CSL-JSON `itemData` (plus optional `locator`, `label`, `prefix`, `suffix`, `suppressAuthor`). Extra properties are rejected. Never invent metadata or guess local `itemID`/`libraryID`.
+2. `word_zotero_insert_citation` accepts caller-supplied `items[]`, each with a real Zotero item `uri` matching `https?://(www.)?zotero.org/(users|groups)/.../items/[A-Z0-9]+` and a CSL-JSON `itemData` object containing `type` (plus optional `locator`, `label`, `prefix`, `suffix`, `suppressAuthor`). Extra properties are rejected; the helper sets `itemData.id = uri`. Never invent metadata or guess local `itemID`/`libraryID`.
 3. Insert citations or a bibliography with `word_zotero_insert_citation` / `word_zotero_insert_bibliography` at `anchor_text` and `position` (`before`, `after`, `replace`, `end`, `selection`). Change the CSL style with `word_zotero_set_style`; `word_zotero_refresh` re-renders fields. `refresh` defaults to `true` on insertion and style changes.
-4. Refresh dispatches Zotero's official macro asynchronously: `refreshTriggered` means it started, not that formatting finished, and `pendingFormatting` detects only blank or placeholder results. Confirm formatted text with `word_zotero_inspect`, and inspect before retrying an uncertain or timed-out write (writes are never automatically replayed). The document must be saved.
+4. Refresh dispatches Zotero's official macro asynchronously: `refreshTriggered` means it started, not that formatting finished, and `pendingFormatting` detects only blank or placeholder results. Confirm formatted text with `word_zotero_inspect`, and inspect before retrying an uncertain or timed-out write (writes are never automatically replayed).
 
 Never write citations as plain text or hand-made field codes. The Zotero citation picker is not automated.

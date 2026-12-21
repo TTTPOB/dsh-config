@@ -53,6 +53,10 @@ node scripts/dsh-config.mjs update --machine workstation
 
 Host 挂载渐进工具发现服务与 Native 根注册表。每个自定义 PTC preset 使用 `dsh-progressive-tools/ptc`，模型可直调 `run_code` 和 `context_compress`；程序内仍可使用可见工具。`toolDisclosureRules` 默认直接展示普通工具，延迟披露 `mcp__*`。工作区 MCP 仍由 overlay 管理。Web 通过 `@deepseek-ai/dsh-client-ui-sidechat` 的 bundle 启用实验性侧边对话，可用 `/side` 打开。
 
+### 独立 Skill
+
+本仓库没有自动部署独立 Skill 的机制。需要编排 `ztc cite` 与 Word 原生引用（`word_zotero_*`）时，手动将 [word-zotero](<skills/word-zotero/SKILL.md>) 安装到 `~/.agents/skills/word-zotero/SKILL.md`，后续更新需重新同步；背景与边界见[决策 0003](<docs/decisions/0003-word-zotero-skill-boundary.md>)。
+
 ### 用户全局指令
 
 [共用模板](<templates/AGENTS.md.njk>)生成每台机器的用户全局指令；如需追加本机专用 Markdown，在私有机器参数中填写可选的 `agentsMd: |`。`render` 将结果暂存为 `AGENTS.md`，apply 将它写到 `$DSH_HOME/AGENTS.md`，与 patch 一同备份和回滚。预览与迁移步骤见[安装指南](<docs/install.md#用户全局指令>)。

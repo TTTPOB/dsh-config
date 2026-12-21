@@ -65,8 +65,6 @@ helper 的部署与接口见 ops 仓库的 Office Helper 文档。页面在 Wind
 
 refreshTriggered 只表示官方宏已触发，不代表刷新完成；pendingFormatting 只检测空白或占位符。刷新或改样式后用 inspect 核对实际引文与书目文字。
 
-需要通过 `ztc cite` 编排引文获取、部分失败处理、字段映射与防重复时，安装并使用独立的 [word-zotero skill](<../skills/word-zotero/SKILL.md>)（部署方式见[决策 0003](<../docs/decisions/0003-word-zotero-skill-boundary.md>)）。
-
 ## 写入与检查
 
 超时、断线或失败后先读回文档：修改可能已经生效，工具不会自动重试。

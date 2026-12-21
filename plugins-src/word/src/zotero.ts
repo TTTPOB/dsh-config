@@ -49,7 +49,7 @@ export function registerZoteroTools(
       items: {
         type: 'array',
         description:
-          'Zotero citation items, each providing the real item uri and CSL-JSON itemData (plus optional locator, label, prefix, suffix, suppressAuthor). Never invent metadata or guess local itemID/libraryID.',
+          'Zotero citation items, each with uri (http(s)://[www.]zotero.org/(users|groups)/.../items/KEY) and CSL-JSON itemData (object with type), plus optional locator, label, prefix, suffix, suppressAuthor. Never invent metadata or guess local itemID/libraryID.',
         items: {
           type: 'object',
           properties: {

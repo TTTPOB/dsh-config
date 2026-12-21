@@ -205,6 +205,9 @@ test('Zotero tool descriptions and embedded word skill stay decoupled from data-
   assert.match(skill.content,/word_zotero_insert_citation/);
   assert.match(skill.content,/style_id/);
   assert.match(skill.content,/refreshTriggered/);
+  assert.match(skill.content,/official Zotero template/);
+  assert.match(skill.content,/footnote, endnote, and Bookmark/);
+  assert.match(skill.content,/zotero\.org/);
 });
 
 test('Zotero tools bind each action to the taskpane document and preserve item data and helper results',async t=>{
