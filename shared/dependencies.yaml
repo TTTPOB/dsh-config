@@ -136,8 +136,8 @@ packages:
   - package: "@deepseek-ai/dsh-ptc-runtime-node"
     scope: global-override
     policy: release
-    version: 0.3.0-rc.1-fork2
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork5/deepseek-ai-dsh-ptc-runtime-node-0.3.0-rc.1-fork2.tgz
+    version: 0.3.0-rc.1-fork3
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork9/deepseek-ai-dsh-ptc-runtime-node-0.3.0-rc.1-fork3.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-tool-fs-search"
     scope: global-override
