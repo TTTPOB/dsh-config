@@ -396,7 +396,7 @@ export function homeRetiredRows(machine, shared = readYaml(join(root, 'shared/de
 // Retire stale web patch inserts while keeping unrelated private and UI-owned rows.
 export function webRetiredRows(machine, shared = readYaml(join(root, 'shared/defaults.yaml'))) {
   return [...new Set([...(shared.rowOps?.web?.retire ?? []), ...(machine.rowOps?.web?.retire ?? []),
-    ...(machine.imChannels ? [] : ['im-session-commands', 'im-chat-router', 'im-telegram-store', 'im-connector-telegram', 'im-connector-weixin'])])];
+    ...(machine.imChannels ? [] : ['im-session-commands', 'im-connector-policy', 'im-chat-router', 'im-telegram-store', 'im-connector-telegram', 'im-connector-weixin'])])];
 }
 
 const agentsMdTemplate = 'AGENTS.md.njk';

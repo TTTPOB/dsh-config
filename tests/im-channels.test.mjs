@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
-import { homeRetiredRows, preserveLiveRows, readYaml, renderMachine, root, validatePatch } from '../scripts/lib.mjs';
+import { homeRetiredRows, preserveLiveRows, readYaml, renderMachine, root, validatePatch, webRetiredRows } from '../scripts/lib.mjs';
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'im-channels-'));
@@ -18,10 +18,18 @@ function fixture(t) {
     writeFileSync(path, JSON.stringify({ ...machine, imChannels }));
     const { rendered } = renderMachine(path, 'nas', undefined, { stage: false });
     const entries = text => validatePatch(text).map(row => row.entry);
-    return { home: entries(rendered.home), web: entries(rendered.web), homeText: rendered.home };
+    return { home: entries(rendered.home), web: entries(rendered.web), homeText: rendered.home, webText: rendered.web };
   }
   return { channels, render };
 }
+
+test('disabling IM retires all its routing and connector rows from a live profile', t => {
+  const { channels, render } = fixture(t);
+  const enabled = render(channels);
+  const disabled = render();
+  const merged = preserveLiveRows(disabled.webText, enabled.webText, webRetiredRows({}));
+  assert.deepEqual(validatePatch(merged.text).map(r => r.entry), disabled.web);
+});
 
 test('a private IM root stages one local module and is retired when omitted', t => {
   const { channels, render } = fixture(t);

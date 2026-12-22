@@ -267,14 +267,14 @@ packages:
     policy: registry
     version: 4.0.2
   - package: "dsh-im-channels"
-    entrypoints: [chat-router, telegram, weixin]
+    entrypoints: [connector-policy, chat-router, telegram, weixin]
     scope: profile
     profiles: [web]
     feature: imChannels
     patchOnly: true
     policy: release
-    version: 0.5.0
-    url: https://github.com/TTTPOB/dsh-im-channels/releases/download/v0.5.0/dsh-im-channels-0.5.0.tgz
+    version: 0.6.0
+    url: https://github.com/TTTPOB/dsh-im-channels/releases/download/v0.6.0/dsh-im-channels-0.6.0.tgz
   - package: dsh-web-mobile
     hotUpdate: true
     scope: profile
