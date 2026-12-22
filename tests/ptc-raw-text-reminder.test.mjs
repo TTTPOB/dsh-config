@@ -91,10 +91,10 @@ test("decodes common escapes without executing expressions", () => {
   assert.equal(detect('["\\q", "second line of the report"].join("\\n")')[0].value, undefined);
 });
 
-test("masks only complete named headers and stops at a standalone closing line", () => {
+test("masks only complete named headers and resumes detection immediately after an indented closing tag", () => {
   for (const newline of ["\n", "\r\n"]) {
-    const code = ["const s = @<<_T2", " _T2", "_T2,", "_T2 ", complex, "_T2", ";", complex].join(newline);
-    assert.deepEqual(detect(code).map(hit => [hit.line, hit.start]), [[8, code.lastIndexOf(JSON.stringify(complexValue))]]);
+    const code = ["const s = @<<_T2", " _T2_", "_T2X", complex, "  \t_T2; " + complex].join(newline);
+    assert.deepEqual(detect(code).map(hit => [hit.line, hit.start]), [[5, code.lastIndexOf(JSON.stringify(complexValue))]]);
     assert.equal(Plugin.maskRawLiterals("@<<T" + newline + "T").trim(), "");
     assert.deepEqual(detect("@<<T" + newline + complex + newline + "T"), []);
   }
@@ -104,10 +104,10 @@ test("masks only complete named headers and stops at a standalone closing line",
 });
 
 test("named previews round-trip collisions, structural newlines and bounded excerpts", () => {
-  for (const value of ["", "plain", "END\r\nEND_\r\nEND__", "a\n", "a\r", "a\r\nb", "a\nb\nc\nd", "a".repeat(301)]) {
+  for (const value of ["", "plain", "  END;\nEND_,", "END\r\nEND_\r\nEND__", "a\n", "a\r", "a\r\nb", "a\nb\nc\nd", "a".repeat(301)]) {
     const preview = Plugin.renderRawLiteral(value);
-    const [, tag, body, marker] = /^@<<([A-Za-z_]\w*)\n([\s\S]*?)\r?\n\1(\n\(truncated\))?$/.exec(preview);
-    assert.ok(!body.split(/\r?\n/).includes(tag));
+    const [, , body, marker] = /^@<<([A-Za-z_]\w*)\n([\s\S]*?)\r?\n\1(\n\(truncated\))?$/.exec(preview);
+    assert.equal(Plugin.maskRawLiterals(preview).trim(), marker?.trim() ?? "");
     assert.equal(body, value.split("\n").slice(0, 3).join("\n").slice(0, 300));
     assert.equal(Boolean(marker), body !== value);
   }

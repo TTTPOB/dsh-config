@@ -436,8 +436,8 @@ export const DEFAULTS = {
   escapedQuoteLengthThreshold: 80,
   successText: "This run_code call succeeded; do not rerun it.",
   suggestionText: "builds text with escapes. Next time write it as a raw text literal:",
-  failureText: "For quotes or newlines, use @<<END followed by a newline, the verbatim text, then END alone at column one. Resume JavaScript on the next line.",
-  rawFailureText: "Use @<<END immediately followed by LF or CRLF. Choose a tag matching [A-Za-z_][A-Za-z0-9_]* absent as a whole line of text. Close with that tag alone at column one, without spaces or punctuation. Resume JavaScript on the next line.",
+  failureText: "For quotes or newlines, use @<<END followed by a newline, the verbatim text, then END at the start of a line. Indentation and trailing code like END; are allowed.",
+  rawFailureText: "Use @<<END immediately followed by LF or CRLF. The first line starting with the word END after optional spaces or tabs closes the text. Code may follow immediately, as in `END);`. Choose another tag matching [A-Za-z_][A-Za-z0-9_]* if needed.",
   moreText: "additional hits.",
 };
 
@@ -477,7 +477,7 @@ export function hasRawLiteralAttempt(code) {
 const namedHeader = /^@<<([A-Za-z_][A-Za-z0-9_]*)\r?\n/;
 
 function namedEnd(code, start, header) {
-  const closing = new RegExp("\\n" + header[1] + "(?=\\r?\\n|$)", "g");
+  const closing = new RegExp("\\n[ \\t]*" + header[1] + "\\b", "g");
   closing.lastIndex = start + header[0].length - 1;
   return closing.test(code) ? closing.lastIndex : code.length;
 }
@@ -584,9 +584,9 @@ export function renderRawLiteral(value) {
   const shown = value.slice(0, Math.min(breaks[2]?.index ?? value.length, 300));
   // Keep the truncation marker outside the literal so it cannot read as content.
   const marker = shown.length < value.length ? "\n(truncated)" : "";
-  const lines = shown.split(/\r?\n/);
+  const leadingWords = shown.split(/\r?\n/).map(line => /^[ \t]*(\w+)/.exec(line)?.[1]);
   let tag = "END";
-  while (lines.includes(tag)) tag += "_";
+  while (leadingWords.includes(tag)) tag += "_";
   const separator = shown.endsWith("\r") ? "\r\n" : "\n";
   return "@<<" + tag + "\n" + shown + separator + tag + marker;
 }
