@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { stripTypeScriptTypes } from "node:module";
 
 export const name = "ptc-raw-text-reminder";
-export const inject = ["tools"];
+export const inject = ["tools", "ptcRuntime"];
 
 // Vendored js-tokens 9.0.1: https://registry.npmjs.org/js-tokens/-/js-tokens-9.0.1.tgz
-// Exact upstream CommonJS source is enclosed unchanged in a local module wrapper.
+// Local extension: emit raw literals as single string-like tokens in JS expression modes.
 /*
 The MIT License (MIT)
 
@@ -215,6 +216,13 @@ module.exports = jsTokens = function*(input, {jsx = false} = {}) {
 						type: match[1] === "#" ? "PrivateIdentifier" : "IdentifierName",
 						value: match[0]
 					});
+					continue;
+				}
+				if (input[lastIndex] === "@" && (match = rawToken(input, lastIndex))) {
+					lastIndex = match.end;
+					lastSignificantToken = '""';
+					postfixIncDec = true;
+					yield match;
 					continue;
 				}
 				StringLiteral.lastIndex = lastIndex;
@@ -471,40 +479,63 @@ function tokensWithOffsets(code) {
 
 /** Include incomplete attempts, but not markers in comments, regexes or strings. */
 export function hasRawLiteralAttempt(code) {
-  return tokensWithOffsets(code).some(token => token.value === "@" && /^@(?:<<|`)/.test(code.slice(token.start)));
+  for (const token of jsTokens(code)) if (token.type === "RawLiteral") return true;
+  return false;
 }
 
-const namedHeader = /^@<<([A-Za-z_][A-Za-z0-9_]*)\r?\n/;
-
-function namedEnd(code, start, header) {
-  const closing = new RegExp("\\n[ \\t]*" + header[1] + "\\b", "g");
-  closing.lastIndex = start + header[0].length - 1;
-  return closing.test(code) ? closing.lastIndex : code.length;
+function rawToken(code, start) {
+  if (!code.startsWith("@<<", start)) return;
+  const opener = /@<<([A-Za-z_]\w*)\r?\n/y;
+  opener.lastIndex = start;
+  const tag = opener.exec(code)?.[1];
+  const token = { type: "RawLiteral", start, end: start + 3, value: "@<<" };
+  if (!tag) return { ...token, error: "Expected @<<NAME followed immediately by LF or CRLF; NAME must match [A-Za-z_][A-Za-z0-9_]*." };
+  const bodyStart = opener.lastIndex;
+  const closing = new RegExp("\\n[ \\t]*" + tag + "\\b", "g");
+  closing.lastIndex = bodyStart - 1;
+  const match = closing.exec(code);
+  if (!match) return {
+    ...token, end: code.length, value: code.slice(start),
+    error: `Unterminated raw string literal; start a line with ${tag} (indentation and trailing code are allowed).`,
+  };
+  const end = closing.lastIndex;
+  const bodyEnd = Math.max(bodyStart, match.index - Number(code[match.index - 1] === "\r"));
+  return { ...token, end, value: code.slice(start, end), bodyStart, bodyEnd, closingStart: match.index + 1 };
 }
 
-function legacyEnd(masked, start) {
-  const count = /^@(`+)/.exec(masked.slice(start))[1].length;
-  const runs = /`+/g;
-  runs.lastIndex = start + count + 1;
-  let match;
-  while ((match = runs.exec(masked))) {
-    if (match[0].length === count) return runs.lastIndex;
+const newline = /\r\n|[\n\r\u2028\u2029]/;
+
+function diagnostic(text, line, column, message) {
+  return `SyntaxError at ${line}:${column + 1}: ${message}\n  ${line} | ${text}\n  ${" ".repeat(String(line).length)} | ${" ".repeat(column)}^`;
+}
+
+// Continue the quoted string across physical lines. The closing quote and
+// padding occupy exactly the columns of the indented closing tag.
+function quoted(source, { bodyStart, bodyEnd, closingStart, end }) {
+  const body = source.slice(bodyStart, bodyEnd);
+  const escaped = body.split(/(\r\n|[\n\r\u2028\u2029])/).map((part, index) => {
+    const text = JSON.stringify(part).slice(1, -1).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+    return index % 2 ? text + "\\\n" : text;
+  }).join("");
+  const closing = closingStart === bodyStart ? "" : "\\\n";
+  return '"\\\n' + escaped + closing + '"' + " ".repeat(end - closingStart - 1);
+}
+
+function transform(source) {
+  if (!source.includes("@<<")) return { program: source };
+  let program = "", copied = 0;
+  for (const token of jsTokens(source)) {
+    if (token.type !== "RawLiteral") continue;
+    if (token.error) {
+      const lines = source.slice(0, token.start).split(newline);
+      const column = lines.at(-1).length;
+      const text = source.slice(token.start - column).split(newline, 1)[0];
+      return { error: diagnostic(text, lines.length, column, token.error) };
+    }
+    program += source.slice(copied, token.start) + quoted(source, token);
+    copied = token.end;
   }
-  return masked.length;
-}
-
-/** Mask only raw openings in code, not in comments, regexes or quoted text. */
-export function maskRawLiterals(code) {
-  let masked = code;
-  for (;;) {
-    const opening = tokensWithOffsets(masked).find(token => token.value === "@" &&
-      (namedHeader.test(masked.slice(token.start)) || masked.startsWith("@``", token.start)));
-    if (!opening) return masked;
-    const start = opening.start;
-    const header = namedHeader.exec(masked.slice(start));
-    const end = header ? namedEnd(masked, start, header) : legacyEnd(masked, start);
-    masked = masked.slice(0, start) + masked.slice(start, end).replace(/[^\r\n\u2028\u2029]/g, " ") + masked.slice(end);
-  }
+  return { program: program + source.slice(copied) };
 }
 
 /** Decode literals without evaluating model code; unknown escapes omit the preview. */
@@ -538,7 +569,7 @@ function nonNewlineLength(value) {
 }
 
 export function detectComplexText(code, config = DEFAULTS) {
-  const tokens = tokensWithOffsets(maskRawLiterals(code)).filter(token => !/^(?:WhiteSpace|LineTerminatorSequence|.*Comment)$/.test(token.type));
+  const tokens = tokensWithOffsets(code).filter(token => !/^(?:WhiteSpace|LineTerminatorSequence|.*Comment)$/.test(token.type));
   const hits = new Map();
   function add(token, value = decodeLiteral(token.value), end = token.start + token.value.length) {
     hits.set(token.start, { line: code.slice(0, token.start).split(/\r\n|[\n\r\u2028\u2029]/).length, snippet: code.slice(token.start, end), value, start: token.start });
@@ -596,7 +627,61 @@ function errorText(result) {
     ...(result.content ?? []).filter(part => part.type === "text").map(part => part.text)].filter(Boolean).join("\n");
 }
 
+// Stock Node returns only the strip error message. Recover its source frame on
+// failure, never re-running the program or altering a tool/runtime exception.
+function stripDiagnostic(source, { program }, format, message) {
+  const wrapped = format === "function-body";
+  try {
+    stripTypeScriptTypes(wrapped ? `async function __dsh_program__() {\n${program}\n}` : program);
+  } catch (error) {
+    if (error.code !== "ERR_INVALID_TYPESCRIPT_SYNTAX" || !message.includes(error.message)) return;
+    const frame = error.stack?.match(/^:(\d+)\n(?:.*\n)*?([ \t]*)\^+/);
+    if (!frame) return;
+    const line = Number(frame[1]) - Number(wrapped);
+    const text = source.split(newline)[line - 1];
+    if (text === undefined) return;
+    return diagnostic(text, line, frame[2].length, message);
+  }
+}
+
+const rawGuidance = "For verbatim text, write @<<END followed by a newline, the text, then END at the start of a line. Spaces or tabs may precede END and code may follow it, as in `END;` or `END);`. The opening and closing line breaks are omitted; add a blank line before END for a trailing newline. Quotes, backslashes and ${...} stay literal. If a body line starts with the word END after indentation, choose another identifier for both markers.";
+
+function installRuntime(runtime) {
+  const run = runtime.run;
+  const originalRun = Object.getOwnPropertyDescriptor(runtime, "run");
+  const originalInstructions = Object.getOwnPropertyDescriptor(runtime, "executionInstructions");
+  const instructions = runtime.executionInstructions;
+  const stock = /Use the raw form of a template literal only for short text .*?never as one template literal\./;
+  const guidance = stock.test(instructions)
+    ? instructions.replace(stock, rawGuidance) : `${instructions} ${rawGuidance}`.trim();
+  async function runRaw(spec) {
+    const source = spec.program;
+    const converted = transform(source);
+    if (converted.error) return { output: [], error: { kind: "exception", message: converted.error } };
+    const result = await run.call(this, converted.program === source ? spec : { ...spec, program: converted.program });
+    if (result.error?.kind !== "exception") return result;
+    const message = stripDiagnostic(source, converted, this.programFormat, result.error.message);
+    return message ? { ...result, error: { ...result.error, message } } : result;
+  }
+  const getInstructions = () => guidance;
+  Object.defineProperties(runtime, {
+    run: { configurable: true, writable: true, value: runRaw },
+    executionInstructions: { configurable: true, get: getInstructions },
+  });
+  return () => {
+    if (Object.getOwnPropertyDescriptor(runtime, "run")?.value === runRaw) {
+      if (originalRun) Object.defineProperty(runtime, "run", originalRun);
+      else delete runtime.run;
+    }
+    if (Object.getOwnPropertyDescriptor(runtime, "executionInstructions")?.get === getInstructions) {
+      if (originalInstructions) Object.defineProperty(runtime, "executionInstructions", originalInstructions);
+      else delete runtime.executionInstructions;
+    }
+  };
+}
+
 export function apply(ctx, config) {
+  if (config.enabled && ctx.ptcRuntime.language === "typescript") ctx.effect(() => installRuntime(ctx.ptcRuntime));
   ctx.on("tools/post-execute", async (exec, result, next) => {
     const downstream = await next();
     if (!config.enabled || exec.name !== "run_code" || exec.parent !== undefined || typeof exec.arguments?.code !== "string") return downstream;

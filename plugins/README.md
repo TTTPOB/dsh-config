@@ -221,15 +221,19 @@ NODE_OPTIONS=--max-old-space-size=4096 node scripts/dsh-config.mjs update --mach
 
 测试使用临时数据库和 socket；check／离线预览不会加载插件或更改 Host。
 
-## PTC 原始文本提醒
+## PTC 命名原始文本与提醒
 
-[ptc-raw-text-reminder.mjs](<ptc-raw-text-reminder.mjs>) 是无 npm 依赖的单文件 ESM，通过 `tools/post-execute` 监听 `exec.name === 'run_code' && exec.parent === undefined` 的根调用。它先调用 `next()`，保留下游 accept／block 决策及其 additionalContexts，再追加一条带 `source.kind: ptc-raw-text-reminder` 的 user 消息；不改工具返回值或正文。消息由核心写入日志并送往下一步 inbox。
+[ptc-raw-text-reminder.mjs](<ptc-raw-text-reminder.mjs>) 是无 npm 依赖的单文件插件。它在 TypeScript 运行时的 `ptcRuntime.run` 入口把 `@<<TAG` 命名原始文本转换为普通字符串，保留物理行数和结束标签后代码的列号。只替换传给运行时的 `program`，不改工具参数、审批和调用记录。运行时仍负责类型擦除、沙箱、超时和状态管理。插件同时更新 `executionInstructions` 中的字符串写法，保留各模式的其他说明。卸载后恢复原方法和说明。
 
-检测使用内嵌的 MIT js-tokens 9.0.1 原版源码，先以等长、保留换行的占位符屏蔽已有原始文本，再检查五类写法：引号字符串中至少两次换行转义；长度超过 80 的引号字符串含转义引号；模板中转义反引号或插值起始符；纯字符串数组接换行 join；String.raw。引号字符串的换行转义和换行 join 仅在解码结果去除所有行终止符后达到 `minNewlineTextLength` 时命中；无法解码时按对应源码长度判断。注释、正则和普通字符串中的原始文本起始序列不当作原始文本。检测是建议性的，误报／漏报只影响是否提醒。
+开头必须是 `@<<TAG` 紧跟 LF 或 CRLF，标签匹配 `[A-Za-z_][A-Za-z0-9_]*`。从下一行起，首个以该标签开头且标签后不是字母、数字或下划线的行结束字面量；允许标签前有空格或制表符，后面可直接接 `;`、`);` 等代码。开头和结尾各去掉一个结构换行，正文不插值、不解转义。起止标记错误直接定位到原文开头；类型擦除失败时，插件尝试从 Node 错误帧恢复原文行列，无法识别时保留运行时错误。不会重跑用户代码。
 
-成功且命中时，提醒明确说“已经成功，不要重跑”，报告首个命中的行号；可可靠解码时，把实际值重排为原始文本，最多展示前三行／300 字符并标明省略，使用 `@<<END` 开头并选择与正文各行不冲突的标签。第一行以标签开头且标签后不是 `[A-Za-z0-9_]` 的文本结束字面量。标签前可有空格或制表符，后面可直接接 JavaScript，如 `END;` 或 `END);`。其余命中只追加数量。失败时分两条路径：错误为 `Unterminated raw string literal`，或语法错误（`SyntaxError`／`Location (JavaScript parse`）且代码本身已包含原始文本起始序列（`@<<` 或兼容的旧起始符，排除注释、正则与普通字符串）时，发送 `rawFailureText` 语法排错提示；否则若命中复杂文本或存在语法错误，则追加单行 `failureText` 改写建议（有命中时附行号和最多 80 字符片段）。其他失败不提醒。
+提醒通过 `tools/post-execute` 监听 `exec.name === 'run_code' && exec.parent === undefined` 的根调用。它先调用 `next()`，保留下游 accept／block 决策及其 additionalContexts，再追加一条带 `source.kind: ptc-raw-text-reminder` 的 user 消息；不改工具返回值或正文。消息由核心写入日志并送往下一步 inbox。
 
-`config: {}` 可用。配置字段：`enabled`（默认 true）、`newlineEscapeThreshold`（默认 2）、`minNewlineTextLength`（默认 24）、`escapedQuoteLengthThreshold`（默认 80）；文本可分别覆盖 `successText`、`suggestionText`、`failureText`、`rawFailureText`、`moreText`，均须非空。阈值须为正的安全整数，未知配置键被拒绝。声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)，只在 home 挂载一次。部署顺序：先发布并安装 支持命名原始文本的运行时，再沿现有 localPlugins 显式部署流程安装两个插件；本仓库示例不自动更新真实安装。
+转换和提醒共用内嵌的 MIT js-tokens 9.0.1 分词器，扩展了命名原始文本 token。提醒检查五类写法：引号字符串中至少两次换行转义；长度超过 80 的引号字符串含转义引号；模板中转义反引号或插值起始符；纯字符串数组接换行 join；String.raw。引号字符串的换行转义和换行 join 仅在解码结果去除所有行终止符后达到 `minNewlineTextLength` 时命中；无法解码时按对应源码长度判断。注释、正则和普通字符串中的原始文本起始序列不当作原始文本。检测是建议性的，误报／漏报只影响是否提醒。
+
+成功且命中时，提醒明确说“已经成功，不要重跑”，报告首个命中的行号；可可靠解码时，把实际值重排为原始文本，最多展示前三行／300 字符并标明省略，使用 `@<<END` 开头并选择与正文各行不冲突的标签。其余命中只追加数量。失败时分两条路径：错误为 `Unterminated raw string literal`，或语法错误（`SyntaxError`／`Location (JavaScript parse`）且代码本身已包含原始文本起始序列（`@<<`，排除注释、正则与普通字符串）时，发送 `rawFailureText` 语法排错提示；否则若命中复杂文本或存在语法错误，则追加单行 `failureText` 改写建议（有命中时附行号和最多 80 字符片段）。其他失败不提醒。
+
+`config: {}` 可用。配置字段：`enabled`（默认 true）、`newlineEscapeThreshold`（默认 2）、`minNewlineTextLength`（默认 24）、`escapedQuoteLengthThreshold`（默认 80）；文本可分别覆盖 `successText`、`suggestionText`、`failureText`、`rawFailureText`、`moreText`，均须非空。阈值须为正的安全整数，未知配置键被拒绝。声明见[本地插件示例](<../examples/local-plugins-machine.yaml>)，只在 home 挂载一次。`enabled: false` 同时关闭转换和提醒。使用官方 Node PTC 运行时即可，无须安装支持命名语法的 fork；从 fork 切回官方包之前，先确认目标机器已经挂载本插件。
 
 插件没有冷却、限流或跨调用状态，每个符合条件的调用增加一条短 user 消息及对应输入 token；成功预览有长度限制，不把提醒写入固定系统提示词。重复命中会继续增加会话文本。卸载时 Cordis 清理监听器。
 
@@ -237,7 +241,7 @@ NODE_OPTIONS=--max-old-space-size=4096 node scripts/dsh-config.mjs update --mach
 NODE_OPTIONS=--max-old-space-size=4096 node --test tests/ptc-raw-text-reminder.test.mjs tests/local-plugins.test.mjs
 ```
 
-设置 `DSH_CLI_PACKAGE` 为 `pnpm list -g --depth 0 --json` 中 `@deepseek-ai/dsh` 安装目录下的 package.json 绝对路径，可运行真实 Loader／ToolRuntime 集成测试。测试通过临时配置加载模块，执行内建根 run_code 传输，检查提醒、嵌套过滤和卸载。run_code 是核心保留名称，不能手工注册；测试只以受控 PtcRuntime 替代实际程序执行器，不启动 Host、不调用模型，不证明真实 Node PTC 解析或下一步会话日志投递。
+设置 `DSH_CLI_PACKAGE` 为 `pnpm list -g --depth 0 --json` 中 `@deepseek-ai/dsh` 安装目录下的 package.json 绝对路径，可运行真实 Loader／ToolRuntime 集成测试。测试通过临时配置加载模块，执行内建根 run_code 传输，检查提醒、嵌套过滤和卸载。run_code 是核心保留名称，不能手工注册；Loader 用例使用受控 PtcRuntime；另有四个用例挂载真实 Node 运行时，覆盖 per-call、普通和 scoped REPL、禁用 Node API 的 vm-script，检查原始文本执行、错误定位和卸载。测试不启动 Host，不调用模型。
 
 ## 提示词模块
 
