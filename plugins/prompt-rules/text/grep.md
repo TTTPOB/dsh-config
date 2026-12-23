@@ -1,1 +1,1 @@
-`grep` patterns are ripgrep (Rust) regular expressions. Put a backslash before any of `()[]{}.?*+|^$\` to match it literally. Lookaround and backreferences are not supported.
+For plain text, prefer `grep` with `literal` when available: `{"literal":"register("}` or `{"literal":["register(","provide("]}`. Do not escape regex characters in `literal`. Use `pattern` instead for ripgrep (Rust) regular expressions. Lookaround and backreferences are not supported.

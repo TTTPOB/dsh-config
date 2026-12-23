@@ -12,7 +12,9 @@ Office 插件可沿本仓库的 `localPlugins` 流程部署，也可用 `scripts
 
 两个 Office 插件的 TypeScript 源码都在 [plugins-src](<../plugins-src/README.md>)；修改后运行 `pnpm build:word` 或 `pnpm build:powerpoint`，部署和打包读取已提交的 [word.mjs](<word.mjs>) 与 [powerpoint.mjs](<powerpoint.mjs>)。Word skill 由私有 helper 目录提供，公开模块不含正文；PowerPoint skill 在构建时嵌入 powerpoint.mjs。
 
-## 搜索转义提醒
+## grep 纯文本搜索和转义提醒
+
+[grep-escape-reminder.mjs](<grep-escape-reminder.mjs>) 在使用 Progressive Tools 的 Agent 里扩展已有的 `grep`，不向受限 Agent 新增搜索权限。查普通文本用 `grep({ literal: 'register(' })`，查任意一项用 `grep({ literal: ['register(', 'provide('] })`。每项必须是非空单行字符串。`literal` 和正则 `pattern` 二选一。插件把纯文本逐项转义后交给原工具，沿用 `path`、`include`、执行主机和返回结构。热加载时也处理已有 Agent，卸载后恢复内置定义。
 
 [grep-escape-reminder.mjs](<grep-escape-reminder.mjs>) 在 grep 报括号、字符类或量词解析错误、使用否定 include 失败，或实际参数含退格符（即使搜索成功）时追加提示，不修改结果或自动重试。TypeScript PTC 的写法示例由 prompt-rules 按执行环境注入。
 
