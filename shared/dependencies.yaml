@@ -366,8 +366,8 @@ packages:
     scope: profile
     profiles: [web]
     policy: release
-    version: 0.4.5-fork2
-    url: https://github.com/TTTPOB/dsh-credits/releases/download/v0.4.5-fork2/dsh-credits-0.4.5-fork2.tgz
+    version: 0.4.5-fork3
+    url: https://github.com/TTTPOB/dsh-credits/releases/download/v0.4.5-fork3/dsh-credits-0.4.5-fork3.tgz
     bundle: true
   - package: "@deepseek-ai/dsh-client-ui-sidechat"
     scope: profile
