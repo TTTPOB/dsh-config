@@ -21,9 +21,9 @@ verifiedCompatibility:
   "@deepseek-ai/dsh-host-authentication-token@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-host-frontend-static@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-mcp-client@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
-  "@deepseek-ai/dsh-session-persistence-jsonl@0.3.0-rc.1-fork2": ["0.3.0-rc.1"]
-  "@deepseek-ai/dsh-session-query@0.3.0-rc.1-fork2": ["0.3.0-rc.1"]
-  "@deepseek-ai/dsh-session-query-sqlite@0.3.0-rc.1-fork2": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-session-persistence-jsonl@0.3.0-rc.1-fork3": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-session-query@0.3.0-rc.1-fork3": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-session-query-sqlite@0.3.0-rc.1-fork3": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-subagent@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-tool-fs-search@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-tool-registry-ptc@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
@@ -77,26 +77,26 @@ packages:
     # Conflicting peer versions prevent pnpm from supplying this to CLI plugins.
     cliDependencyFor: 0.3.0-rc.1
     policy: release
-    version: 0.3.0-rc.1-fork2
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork8/deepseek-ai-dsh-session-query-0.3.0-rc.1-fork2.tgz
+    version: 0.3.0-rc.1-fork3
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork10/deepseek-ai-dsh-session-query-0.3.0-rc.1-fork3.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-persistence-jsonl"
     scope: global-override
     policy: release
-    version: 0.3.0-rc.1-fork2
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork8/deepseek-ai-dsh-session-persistence-jsonl-0.3.0-rc.1-fork2.tgz
+    version: 0.3.0-rc.1-fork3
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork10/deepseek-ai-dsh-session-persistence-jsonl-0.3.0-rc.1-fork3.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-query-sqlite"
     scope: global-override
     policy: release
-    version: 0.3.0-rc.1-fork2
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork8/deepseek-ai-dsh-session-query-sqlite-0.3.0-rc.1-fork2.tgz
+    version: 0.3.0-rc.1-fork3
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork10/deepseek-ai-dsh-session-query-sqlite-0.3.0-rc.1-fork3.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-store"
     scope: global-override
     policy: release
-    version: 0.3.0-rc.1-fork1
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork1/deepseek-ai-dsh-session-store-0.3.0-rc.1-fork1.tgz
+    version: 0.3.0-rc.1-fork2
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork10/deepseek-ai-dsh-session-store-0.3.0-rc.1-fork2.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-persistence"
     scope: global-override
