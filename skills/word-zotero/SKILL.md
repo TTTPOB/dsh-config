@@ -3,38 +3,38 @@ name: word-zotero
 description: Bridge ztc py citation data to native Word Zotero citations via word_zotero_* tools. Load together with the word and ztc skills whenever inserting, updating, refreshing, or verifying Zotero citations in a connected Word document.
 ---
 
-# Word + Zotero bridge (`lib.get_citation_items` → `word_zotero_*`)
+# Word + Zotero bridge (`zot.citations` → `word_zotero_*`)
 
 Load both the `word` and `ztc` skills first. This skill covers only the handoff between them; `word` owns Word prerequisites, field semantics, positioning, async refresh, and retry safety, while `ztc` owns Python bindings and result contracts.
 
 ## 1. Collect citable entries
 
-Use the same Zotero instance as Word. Pass 1–50 keys per batch; deduplicate keys within a citation group first. Add `-i NAME` before `py` to select an instance.
+Use the same Zotero instance as Word. Pass 1–50 keys per batch. Papers, attachments, child notes and annotations can be mixed. Add `-i NAME` before `py` to select an instance.
 
 ```sh
 ztc py - ABCD2345 EFGH2345 <<'PY'
 import json
 import sys
 
-result = lib.get_citation_items(sys.argv[1:])
+result = zot.citations(sys.argv[1:])
 print(json.dumps(result, ensure_ascii=False))
 PY
 ```
 
 - A successful script can return mixed results. Inspect every `items[]` entry; pass only `status == "ok"` entries to Word.
-- For `NOT_CITABLE` on a child note or attachment, retry with its `parent_key`. For an annotation, that key identifies the attachment: use `zot.item(attachment_key)["data"].get("parentItem")` to find the paper key before retrying.
-- Resolve and deduplicate all keys before inserting a multi-item citation. Never silently insert a partial group. Report unresolved keys and reasons.
+- `zot.citations` resolves children to their paper automatically. On success, `key` identifies the paper and `requested_key`, when present, identifies the original child.
+- If any entry fails, stop and report the unresolved keys and reasons. Never insert a partial group. Across all batches for one citation group, deduplicate successful entries by `uri` in first-seen order before insertion.
 
 ## 2. Map fields to `word_zotero_insert_citation`
 
 The Word item schema forbids extra properties (`additionalProperties: false`):
 
-| `lib.get_citation_items` `ok` field | Word `items[]` field | Rule |
+| `zot.citations` `ok` field | Word `items[]` field | Rule |
 |---|---|---|
 | `uri` | `uri` | Required. Never use `links.alternate.href`. |
 | `csl` | `itemData` | Required. Pass through verbatim. |
 | *(caller-supplied)* | `locator`, `label`, `prefix`, `suffix`, `suppressAuthor` | Optional. |
-| `index`, `key`, `status`, `select_link`, `citation_key`, `item_type`, `title`, `warnings` | *(drop)* | Omit all extra fields. |
+| `index`, `key`, `requested_key`, `status`, `select_link`, `citation_key`, `item_type`, `title`, `warnings` | *(drop)* | Omit all extra fields. |
 
 ## 3. Deduplicate at the target location
 

@@ -55,7 +55,7 @@ Host 挂载渐进工具发现服务与 Native 根注册表。每个自定义 PTC
 
 ### 独立 Skill
 
-本仓库没有自动部署独立 Skill 的机制。需要编排 `ztc py` 的 `lib.get_citation_items()` 与 Word 原生引用（`word_zotero_*`）时，手动将 [word-zotero](<skills/word-zotero/SKILL.md>) 安装到 `~/.agents/skills/word-zotero/SKILL.md`，后续更新需重新同步；背景与边界见[决策 0003](<docs/decisions/0003-word-zotero-skill-boundary.md>)。
+本仓库没有自动部署独立 Skill 的机制。需要编排 `ztc py` 的 `zot.citations(keys)` 与 Word 原生引用（`word_zotero_*`）时，手动将 [word-zotero](<skills/word-zotero/SKILL.md>) 安装到 `~/.agents/skills/word-zotero/SKILL.md`，后续更新需重新同步；背景与边界见[决策 0003](<docs/decisions/0003-word-zotero-skill-boundary.md>)。
 
 ### 用户全局指令
 
