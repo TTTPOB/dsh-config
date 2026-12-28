@@ -107,6 +107,10 @@ node scripts/dsh-config.mjs update --machine workstation --offline
 
 设置 `DSH_CLI_PACKAGE` 为已安装 CLI 的 `package.json` 路径后，`prompt-rules-runtime` 和 `goal-policy` 会用真实 Loader 加载已安装的注册表与 `tool-goal`，检查规则的选择、goal 原句的替换和卸载；不启动 Host，也不调用模型。server、nas 用各自机器名；check 和离线预览只读本地输入。
 
+## GitHub 抓取提醒
+
+[github-gh-reminder.mjs](<github-gh-reminder.mjs>) 在 Native 或 PTC 的 `web_fetch` 请求 `github.com`、`api.github.com` 或 `raw.githubusercontent.com` 后提示 `hint: use gh cli`。网络失败也提醒，不拦截请求或改写结果。插件按消息来源检查下一步队列和当前上下文，同批只提醒一次，提示被压缩移除后下次命中再提醒。
+
 ## Skill 重载提醒
 
 [skill-reload-reminder.mjs](<skill-reload-reminder.mjs>) 仅在 `skill` 调用成功、同一份完整指引已在当前上下文中时提醒复用。插件使用 `tools/post-execute`，通过 `additionalContexts` 把提醒送到下一步，不拦截调用，也不改写 skill 返回值。

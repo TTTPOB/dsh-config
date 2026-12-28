@@ -13,6 +13,9 @@ localPlugins:
   - id: skill-reload-reminder
     module: skill-reload-reminder.mjs
     config: {}
+  - id: github-gh-reminder
+    module: github-gh-reminder.mjs
+    config: {}
   - id: describe-tools-guard
     module: describe-tools-guard.mjs
     config: {}
