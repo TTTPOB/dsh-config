@@ -176,6 +176,10 @@ export function validateMachine(machine) {
       assert.ok(isString || isJsExpr, 'firecrawl.baseURL must be a nonempty string or !!js expression');
     }
   }
+  if (machine.sessionIndex !== undefined) {
+    assert.ok(['wal', 'delete', 'truncate', 'persist'].includes(machine.sessionIndex?.journalMode), 'Invalid sessionIndex.journalMode');
+    assert.ok(['full', 'normal'].includes(machine.sessionIndex.synchronous), 'Invalid sessionIndex.synchronous');
+  }
   if (machine.webFetchProvider !== undefined) {
     assert.ok(['firecrawl', 'exa'].includes(machine.webFetchProvider), 'webFetchProvider must be firecrawl or exa');
   }

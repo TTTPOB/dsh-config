@@ -28,6 +28,16 @@
 [% endif %]
 - id: web-fetch-http
   disabled: true
+- id: session-query-sqlite
+  config:
+    path: !!js dshHomePath('session-search.v9.db')
+    openAt: [[ shared.defaults.sessionIndex.openAt | quote ]]
+    flushIntervalMs: [[ shared.defaults.sessionIndex.flushIntervalMs ]]
+    batchMaxEvents: [[ shared.defaults.sessionIndex.batchMaxEvents ]]
+[% if machine.sessionIndex %]
+    journalMode: [[ machine.sessionIndex.journalMode | quote ]]
+    synchronous: [[ machine.sessionIndex.synchronous | quote ]]
+[% endif %]
 - id: tool-session-control
   disabled: false
 - id: agent-preset-registry

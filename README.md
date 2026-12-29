@@ -140,6 +140,8 @@ selector 可以是 preset 内递归唯一的 entry `id`，或从根开始、以 
 
 每项仅允许 `{ disabled: true | false }`，不合并或替换 `config`。未指定行保持原值，包括原有 `!!js` 表达式；显式布尔值可覆盖该行的表达式。未配置本功能时输出保持不变。NAS 参数就绪后，用 `node scripts/dsh-config.mjs check --machine nas` 做只读结构检查；`render --machine nas` 写入私有暂存，不部署或连接 NAS。
 
+Web 模板统一配置 `session-query-sqlite`，启动时打开现有的 `session-search.v9.db`。后台更新由 [共用默认配置](shared/defaults.yaml) 的 `defaults.sessionIndex.flushIntervalMs` 和 `batchMaxEvents` 控制：首个变化等待 60 秒或全局累计 1024 个事件，先到即触发。搜索不等定时器，会先提交请求到达时已观察到的变化。机器需要指定 SQLite 写入策略时，在机器参数顶层的 `sessionIndex` 同时填写 `journalMode` 和 `synchronous`，不要在 `webPrivate` 重复声明索引行。
+
 两机会话标题在 Home patch 中统一使用共用 `defaults.sessionTitle` 配置，Web profile 不重复声明，私有输入不再保留旧标题覆盖。标题固定为 `deepseek-official/deepseek-flash`，输入上限 65536 字节、输出上限 64 tokens、超时 60000 毫秒；沿用官方标题插件自动选择最低推理档位的行为（该模型为 `off`），不随聊天模型选择器变化。
 
 Team 模式在根会话中开启，同一树的普通子代理共享任务看板。日常请选择「日用」；`standard-ptc-team` 仅用于继续旧会话。使用 `list_subagent_models` 查询当前可用路由，再用 `subagent` 的 `provider`、`model` 和 `reasoning_effort` 参数逐次选模。

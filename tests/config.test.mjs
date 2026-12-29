@@ -372,6 +372,29 @@ test('validateMachine accepts optional firecrawl.baseURL string or !!js expressi
   }
 });
 
+test('Web index keeps one path and shared batching when a machine selects SQLite write settings', t => {
+  const { sessionIndex } = readYaml(join(root, 'shared/defaults.yaml')).defaults;
+  const machine = readYaml(example);
+  const path = join(fixture(t), 'machine.yaml');
+  const render = () => {
+    writeFileSync(path, JSON.stringify(machine));
+    const { rendered } = renderMachine(path, 'index', undefined, { stage: false });
+    const rows = validatePatch(rendered.web).filter(row => row.entry.id === 'session-query-sqlite');
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].operation, 'patch');
+    return rows[0].entry.config;
+  };
+  const plain = render();
+  assert.match(plain.path.__jsExpr, /^dshHomePath\(/);
+  assert.deepEqual(plain, { ...sessionIndex, path: plain.path });
+  machine.sessionIndex = { journalMode: 'wal', synchronous: 'normal' };
+  assert.deepEqual(render(), { ...plain, ...machine.sessionIndex });
+  for (const key of Object.keys(machine.sessionIndex)) {
+    const invalid = { ...machine, sessionIndex: { ...machine.sessionIndex, [key]: 'bad' } };
+    assert.throws(() => validateMachine(invalid), { message: `Invalid sessionIndex.${key}` });
+  }
+});
+
 test('web template renders shared firecrawl defaults with machine baseURL and suppresses fetch when webDisabled', t => {
   const shared = readYaml(join(root, 'shared/defaults.yaml')).defaults.firecrawl;
   const render = mutate => {
