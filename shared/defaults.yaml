@@ -51,6 +51,10 @@ localPlugins:
         - providers: [klaude-openai, klaude-cl]
           match: "^upstream_error:"
           code: SERVER
+        # Retry interrupted Responses API streams.
+        - providers: [klaude-openai]
+          match: '^stream error: stream disconnected before completion:'
+          code: TRANSPORT
         # Override the classifier's retryable TRANSPORT result for tool names such as web_fetch,
         # leaving recovery to tool-call-hint.
         - providers: [klaude-cl]
