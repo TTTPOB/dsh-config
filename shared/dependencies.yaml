@@ -23,7 +23,7 @@ verifiedCompatibility:
   "@deepseek-ai/dsh-mcp-client@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-session-persistence-jsonl@0.3.0-rc.1-fork3": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-session-query@0.3.0-rc.1-fork3": ["0.3.0-rc.1"]
-  "@deepseek-ai/dsh-session-query-sqlite@0.3.0-rc.1-fork3": ["0.3.0-rc.1"]
+  "@deepseek-ai/dsh-session-query-sqlite@0.3.0-rc.1-fork4": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-subagent@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-tool-fs-search@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
   "@deepseek-ai/dsh-tool-registry-ptc@0.3.0-rc.1-fork1": ["0.3.0-rc.1"]
@@ -89,8 +89,8 @@ packages:
   - package: "@deepseek-ai/dsh-session-query-sqlite"
     scope: global-override
     policy: release
-    version: 0.3.0-rc.1-fork3
-    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork10/deepseek-ai-dsh-session-query-sqlite-0.3.0-rc.1-fork3.tgz
+    version: 0.3.0-rc.1-fork4
+    url: https://github.com/TTTPOB/deepseek-harness/releases/download/daily-driver-v0.3.0-rc.1-fork11/deepseek-ai-dsh-session-query-sqlite-0.3.0-rc.1-fork4.tgz
     resetSelectors: true
   - package: "@deepseek-ai/dsh-session-store"
     scope: global-override
