@@ -16,9 +16,6 @@ providers:
     retryPolicy:
       mode: normal
       maxRetries: 5
-      backoff:
-        # Honor gateway Retry-After hints of up to one minute.
-        maxDelayMs: 60000
     api: openai-responses
     models:
       - id: gpt-6.3-astra
